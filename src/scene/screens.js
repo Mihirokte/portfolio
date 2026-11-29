@@ -86,7 +86,7 @@ export function initScreens({ go, theme, clock }) {
     (i === null ? grid.querySelector('.card') : backBtn).focus({ preventScroll: true });
   }
   mac.querySelectorAll('.card').forEach((c) => c.addEventListener('click', () => openProject(+c.dataset.p)));
-  backBtn.addEventListener('click', () => openProject(null));
+  backBtn.addEventListener('click', () => { for (const v of mac.querySelectorAll('video')) v.pause(); openProject(null); });
 
   // ------------------------------------------------------------------ terminal ----
   const term = scr('skills');
@@ -205,7 +205,7 @@ export function initScreens({ go, theme, clock }) {
     }
   }
   /** The camera is leaving: the screen goes back to how it looks from across the room. */
-  function sleep(section) { scr(section)?.classList.remove('awake', 'booting'); }
+  function sleep(section) { scr(section)?.classList.remove('awake', 'booting'); for (const v of scr(section)?.querySelectorAll('video') ?? []) v.pause(); }
   /** No WebGL: every screen is shown at once, as a page. */
   function bootAll() { for (const s of SECTIONS) boot(s); }
 

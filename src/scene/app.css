@@ -333,6 +333,24 @@ html[data-theme="night"] .scr-journal { --s-bg: #F1EBDF; }
 .scr-mac .detail h2 { font-size: 26px; margin-bottom: 16px; }
 .scr-mac .btn { display: inline-flex; align-items: center; margin-top: 6px; padding: 9px 16px; border-radius: 9px; background: var(--s-ink); color: #FFFFFF; font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color .2s ease; }
 .scr-mac .btn:hover { background: #3A3A42; }
+/* tama keeps its own brand inside the window: black and red */
+.scr-mac .card-tama { background: #050505; color: #F5F2EE; }
+.scr-mac .card-tama .sm, .scr-mac .card-tama .line { color: #B9B4AE; }
+.scr-mac .card-tama strong { color: #FFFFFF; }
+.scr-mac .card-tama::after { content: ''; position: absolute; right: 18px; top: 18px; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff5a66, #ff2d3d 45%, #e11d48); box-shadow: 0 0 12px rgba(255, 45, 61, .6); }
+.scr-mac .card { position: relative; }
+.scr-mac .card-tama:hover { background: #111111; }
+.scr-mac .detail-tama h2 span { color: #e11d48; font-weight: 500; }
+.scr-mac .detail .lede { font-size: 17px; font-weight: 500; color: var(--s-ink); margin-bottom: 12px; }
+.scr-mac .detail .media { margin: 4px 0 20px; }
+.scr-mac .detail .media video, .scr-mac .detail .media img { display: block; width: 100%; height: auto; border-radius: 10px; background: #050505; }
+.scr-mac .detail .media figcaption { margin-top: 8px; }
+.scr-mac .detail .points li { position: relative; padding-left: 18px; margin-bottom: 10px; line-height: 1.6; }
+.scr-mac .detail .points li::before { content: ''; position: absolute; left: 3px; top: 10px; width: 5px; height: 5px; border-radius: 50%; background: #e11d48; }
+.scr-mac .detail .points { margin-bottom: 20px; }
+.scr-mac .detail .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.scr-mac .btn-soon { background: var(--s-fill); color: var(--s-ink2); cursor: default; }
+.scr-mac .btn-soon:hover { background: var(--s-fill); }
 @container (max-width: 760px) { .scr-mac .grid { grid-template-columns: repeat(2, 1fr); } }
 @container (max-width: 560px) {
   .scr-mac .desk { padding: 0; }

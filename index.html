@@ -144,15 +144,37 @@
     <header class="bar"><span class="sm">Mihir's MacBook</span><span class="sm" data-clock>--:--</span></header>
     <div class="desk">
       <div class="win">
-        <header class="win-head"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button type="button" class="sm win-back" hidden>All projects</button><span class="win-title">Projects</span><span class="sm win-count">5 projects</span></header>
+        <header class="win-head"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button type="button" class="sm win-back" hidden>All projects</button><span class="win-title">Projects</span><span class="sm win-count">6 projects</span></header>
         <div class="win-body">
           <div class="grid">
+            <button type="button" class="card card-tama" data-p="5"><span class="sm">2026</span><strong>tama 玉</strong><span class="line">Your AI, on the same screen.</span></button>
             <button type="button" class="card" data-p="0"><span class="sm">2026</span><strong>Talk Mode</strong><span class="line">An Alexa skill for talking to an AI model.</span></button>
             <button type="button" class="card" data-p="1"><span class="sm">2026 — now</span><strong>Prep</strong><span class="line">A Mac app for interview prep, offline.</span></button>
             <button type="button" class="card" data-p="2"><span class="sm">2025 — now</span><strong>Helio</strong><span class="line">A personal assistant inside Telegram.</span></button>
             <button type="button" class="card" data-p="3"><span class="sm">b.tech thesis</span><strong>Rubik's cube solver</strong><span class="line">Any scramble, solved in under two seconds.</span></button>
             <button type="button" class="card" data-p="4"><span class="sm">storyprocess</span><strong>Speech-to-animation</strong><span class="line">Speak a pitch, get an animated video.</span></button>
           </div>
+          <article class="detail detail-tama" data-p="5" hidden>
+            <p class="sm">2026 · macOS</p><h2>tama <span lang="ja">玉</span></h2>
+            <p class="lede">Your AI, on the same screen.</p>
+            <p>A small floating ball for macOS that talks to the AI agents already on my Mac, Kiro and Codex for now, any ACP agent next. Click it to speak, double-click to type, right-click for agents, profiles, access mode and ball styles. I never switch windows: I can ask while watching a video or reading email, and the answer appears next to the ball.</p>
+            <figure class="media">
+              <video controls preload="none" playsinline poster="/media/tama/tama-poster.jpg" width="1280" height="720">
+                <source src="/media/tama/tama-promo-720.mp4" type="video/mp4">
+              </video>
+              <figcaption class="sm">The 49-second promo, built in code with Remotion. Big Buck Bunny © Blender Foundation, CC BY 3.0.</figcaption>
+            </figure>
+            <ul class="points">
+              <li>Native Swift and AppKit, universal for Apple silicon and Intel, about 10 MB.</li>
+              <li>Drives the agents directly over ACP (JSON-RPC over stdio), and reuses T3 Code's agent settings when they are there.</li>
+              <li>Asks before anything destructive. Reads run on their own; deletes, kills, pushes and sudo wait for my approval, and a read-only mode blocks changes.</li>
+              <li>Speech through the Wispr Flow desktop app via deep links, with Apple's on-device speech as a fallback.</li>
+              <li>Six ball styles (orb, Rasengan, football, sun, earth and Bounce) in any colour and three sizes.</li>
+            </ul>
+            <figure class="media"><img src="/media/tama/tama-skins.png" width="1600" height="234" alt="The six tama ball styles side by side: orb, Rasengan, football, sun, earth and Bounce" loading="lazy"></figure>
+            <p class="sm">Open source under the MIT licence, once the repository is public.</p>
+            <div class="actions"><span class="btn btn-soon" aria-disabled="true">Download, coming soon</span><span class="btn btn-soon" aria-disabled="true">Source, coming soon</span></div>
+          </article>
           <article class="detail" data-p="0" hidden>
             <p class="sm">2026</p><h2>Talk Mode</h2>
             <p>An Alexa skill that lets me talk to an AI model through the Echo in my room. I say "Alexa, start talk mode", then ask anything in my own words and keep asking follow-ups until I say stop. It can look things up on the web and add to my task list, and an average question costs less than a tenth of a cent.</p>

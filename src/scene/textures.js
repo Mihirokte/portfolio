@@ -52,8 +52,14 @@ export function macScreen() {
     ctx.fillStyle = '#1D1D21'; ctx.fillRect(x0 + 52, y0 + 9, 44, 5);
     const cw = (ww - 12 * 4) / 3, ch = (hh - 23 - 12 * 3) / 2;
     for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
-      if (r === 1 && c === 2) continue;
       const cx = x0 + 12 + c * (cw + 12), cy = y0 + 23 + 12 + r * (ch + 12);
+      if (r === 0 && c === 0) {                                     // tama's card: black, with the red ball
+        ctx.fillStyle = '#050505'; rr(ctx, cx, cy, cw, ch, 8); ctx.fill();
+        ctx.fillStyle = '#ff2d3d'; ctx.beginPath(); ctx.arc(cx + cw - 14, cy + 14, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(cx + 10, cy + ch - 30, cw * .4, 6);
+        ctx.fillStyle = '#8A857F'; ctx.fillRect(cx + 10, cy + ch - 18, cw * .7, 4);
+        continue;
+      }
       ctx.fillStyle = '#F6F4F0'; rr(ctx, cx, cy, cw, ch, 8); ctx.fill();
       ctx.fillStyle = '#9A968E'; ctx.fillRect(cx + 10, cy + 10, 24, 4);
       ctx.fillStyle = '#1D1D21'; ctx.fillRect(cx + 10, cy + ch - 30, cw * .55, 6);
