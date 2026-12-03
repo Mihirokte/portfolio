@@ -1,0 +1,3 @@
+p0 = box(0.35,1.4,1.4, at=(0.175,-34.9,12.3)) | bevel(all, 0.08, segs=2) | mat("white")
+p1 = box(0.12,0.7,0.6, at=(0.39,-34.9,12.3)) | bevel(all, 0.04, segs=2) | mat("grey")
+lightSwitch = p0 | add(p1)

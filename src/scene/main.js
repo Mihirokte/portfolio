@@ -9,7 +9,7 @@
 // back out, or straight on to the next thing.
 // Rendering is on demand: a frame is drawn only when something moved.
 import * as THREE from 'three';
-import { buildRoom, PINS, ROOM, SCREENS, WALL } from './room.js';
+import { buildRoom, PINS, ROOM, SCREENS, WALL, BUILT } from './room.js';
 import { lerp, clamp, easeInOut, themed, applyTheme, mat } from './helpers.js';
 import { initScreens, SECTIONS } from './screens.js';
 
@@ -564,6 +564,7 @@ function frame(t) {
 
 // test hooks for the dev server only (Vite drops this block from the build)
 if (import.meta.env.DEV) {
+  window.__built = () => BUILT;
   window.__state = () => ({ theme, night, amb: +ambient.intensity.toFixed(4), key: +key.intensity.toFixed(4), sun: +sun.intensity.toFixed(4), lean: [lean.x, lean.y].map((v) => +v.toFixed(5)), fly: !!fly, at });
   window.__lean = (x, y) => { lean.x = lean.gx = x; lean.y = lean.gy = y; applyPose(homePose()); };
   window.__project = (x, y, z) => { _t.set(x, y, z).project(camera); return [(_t.x + 1) / 2 * W, (1 - _t.y) / 2 * H]; };
@@ -592,13 +593,22 @@ if (import.meta.env.DEV) {
     const s = { ...SURF[section], via: via ? new THREE.Vector3(...via) : SURF[section].via }, { pose: to } = surfacePose(s), home = homePose();
     const solids = [];
     scene.traverse((o) => { if (o.isMesh && o.visible && o.material?.colorWrite !== false && o !== s.mesh) { const b = new THREE.Box3().setFromObject(o); if (!b.isEmpty()) solids.push({ o, b }); } });
+    // the path crosses a surface wherever the segment between two samples hits a mesh's actual faces
     const inside = [];
+    const objs = solids.map((x) => x.o);
     for (const [name, f] of [['in', flight(home, to, s.via, 'in')], ['out', flight({ ...to, pos: posOf(to) }, home, s.via, 'out')]]) {
-      for (let i = 0; i <= 100; i++) {
-        const p = flightPose(f, i / 100).pos;
-        for (const { o, b } of solids) if (b.containsPoint(p)) inside.push(`${name} k=${i / 100} in ${o.geometry.type} at ${b.getCenter(new THREE.Vector3()).toArray().map((v) => v.toFixed(1))}`);
+      let prev = flightPose(f, 0).pos;
+      for (let i = 1; i <= 200; i++) {
+        const p = flightPose(f, i / 200).pos, d = p.clone().sub(prev), len = d.length();
+        if (len > 1e-6) {
+          raycaster.set(prev, d.normalize()); raycaster.near = 0; raycaster.far = len;
+          const hit = raycaster.intersectObjects(objs, false)[0];
+          if (hit) inside.push(`${name} k=${i / 200} through ${hit.object.parent?.name || hit.object.geometry.type} at ${hit.point.toArray().map((v) => v.toFixed(1))}`);
+        }
+        prev = p;
       }
     }
+    raycaster.near = 0; raycaster.far = Infinity;
     const cam = posOf(to), blocked = [];
     for (const [u, v] of [[0, 0], [-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]]) {
       const target = s.centre.clone().addScaledVector(s.right, u * s.w / 2).addScaledVector(s.up, v * s.h / 2);

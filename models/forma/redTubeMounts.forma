@@ -1,0 +1,6 @@
+p0 = cyl(.36,.5, segs=24, axis=y) | move(0.75,-17.15,25.6) | mat("black")
+p1 = cyl(.36,.5, segs=24, axis=y) | move(0.75,-34.25,25.6) | mat("black")
+p2 = cyl(.07,0.75, segs=10, axis=x) | move(0.375,-19,25.6) | mat("metal")
+p3 = cyl(.07,0.75, segs=10, axis=x) | move(0.375,-25.7,25.6) | mat("metal")
+p4 = cyl(.07,0.75, segs=10, axis=x) | move(0.375,-32.4,25.6) | mat("metal")
+redTubeMounts = p0 | add(p1) | add(p2) | add(p3) | add(p4)

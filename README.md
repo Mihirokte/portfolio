@@ -16,6 +16,7 @@ flies back out. Night by default, day on the switch.
   geometry, the palette, the surfaces the screens live on), `screens.js` (what each screen does),
   `textures.js` (canvas-drawn screens and prints, as seen from across the room), `helpers.js` (primitives,
   the flat toon material, theme registry)
+- `models/` — the furniture, modelled for Forma: `room.models.mjs` (every piece, in room coordinates), `kit.mjs` (writes Forma-Pipe from room coordinates), `build.mjs` (`npm run models`: evaluates each with `forma eval --strict`, fails on anything not watertight, compacts and writes `public/models/*.glb`); `models/forma/` keeps the generated scripts
 - `public/fonts`, `public/img` — Inter (variable, OFL), the photo
 
 Commands: `npm run dev`, `npm run build` (to `docs/`), `npm run lint`.

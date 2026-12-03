@@ -1,0 +1,2 @@
+p0 = revolve([(2.46,0),(2.5,0),(2.42,4.5),(2.38,4.5)], segs=56) | move(2.9,-41.6,17.4) | mat("shadeFabric")
+lampShade = p0

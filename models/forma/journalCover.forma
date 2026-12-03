@@ -1,0 +1,4 @@
+p0 = box(4.14,2.94,0.06, at=(0,0,0.03)) | bevel(all, 0.029, segs=2) | mat("journal")
+p1 = box(1.92,2.7,0.15, at=(-0.99,0,0.125)) | bevel(all, 0.05, segs=2) | mat("pillow")
+p2 = box(1.92,2.7,0.15, at=(0.99,0,0.125)) | bevel(all, 0.05, segs=2) | mat("pillow")
+journalCover = p0 | add(p1) | add(p2)

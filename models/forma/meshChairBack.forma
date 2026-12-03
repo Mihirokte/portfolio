@@ -1,0 +1,6 @@
+p0 = extrude2d([(-2.05,0),(2.05,0),(1.95,5.8),(-1.95,5.8)], 0, .5, holes=[[(-1.75,.3),(1.75,.3),(1.67,5.5),(-1.67,5.5)]]) | bevel(top_rim, .08, segs=2) | rot(90,0,0) | mat("black")
+p1 = box(3.5,0.3,5.2, at=(0,-0.25,2.9)) | mat("mesh")
+p2 = box(3.8,0.45,0.9, at=(0,-0.725,0.75)) | bevel(all, 0.15, segs=2) | mat("black")
+p3 = box(0.6,0.35,0.8, at=(0,-0.275,6.15)) | bevel(all, 0.08, segs=2) | mat("black")
+p4 = box(2.6,0.7,1.5, at=(0,-0.15,7.25)) | bevel(all, 0.3, segs=2) | subsurf(levels=1) | mat("black")
+meshChairBack = p0 | add(p1) | add(p2) | add(p3) | add(p4)

@@ -1,0 +1,3 @@
+p0 = box(3.45,0.16,2.25, at=(0,0.08,1.125)) | bevel(all, 0.079, segs=2) | mat("silver")
+p1 = box(3.33,0.009,2.13, at=(0,0.0005,1.125)) | bevel(all, 0.0035, segs=2) | mat("bezel")
+laptopMacLid = p0 | add(p1)

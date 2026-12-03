@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { UP, mat, flat, box, cyl, rodX, rodZ, sphere, limb, loft, ring, tube, plane, hinge, instanced, glow, contact, point, emissive, themed, clamp, LIGHT } from './helpers.js';
 import * as T from './textures.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const ROOM = { L: 44, H: 32, SLAB: 5, CENTRE: new THREE.Vector3(22, 10, 22) };
 // the walls' paint: the neighbouring rooms of the block are built from it too (see main.js)
@@ -108,9 +110,50 @@ function materials(tex) {
     weave: mat('#FFFFFF', { map: tex.weave }),
     rubik: ['#E07A66', '#F2A65A', '#F4F1EA', '#F0D070', '#6C8BC8', '#7FB58A'].map((c) => mat(c)),
     shirt: { grey: mat('#A9A9B0'), navy: mat('#4F5D80'), red: mat('#C45B57'), hoodie: mat('#575762'), spain: mat('#F3F1EA') },
-    key: mat('#FFFFFF'),
+    key: mat('#2C2C33'), keyTop: mat('#3A3A42'), keyMod: mat('#4A4A52'),
+    journal: mat('#4C5A7A'), carbon: mat('#3E3E4A'), bezel: mat('#1E1E22'), bottle: mat('#6C8BC8'), bedframeHi: mat('#AA8B74'),
+    ledStrip: themed(flat('#E9E7E2'), 'color', new THREE.Color('#E9E7E2'), new THREE.Color('#FFE6C2')),
     book: mat('#FFFFFF'),
   };
+}
+
+// ------------------------------------------------------------------ models ----
+// The furniture is modelled in Forma (models/room.models.mjs, built by models/build.mjs into watertight
+// GLBs in public/models). A GLB carries positions only, one mesh per solid and one primitive per material,
+// named for a key of the palette: normals are recomputed here with a crease angle, so flat faces stay flat
+// and sharp edges sharp while round things (bevels, cylinders, cushions) shade smoothly.
+const MODELS = ['wallDesk', 'journalCover', 'monitorDesk', 'keyboard', 'ps5', 'dualsense', 'guitar', 'gamingChair', 'gamingChairBack',
+  'laptopMacBase', 'laptopMacLid', 'laptopWorkBase', 'laptopWorkLid', 'neonSign', 'picture', 'wallShelves', 'shelfUnit', 'clothesRack',
+  'shirt_grey', 'shirt_navy', 'shirt_red', 'shirt_hoodie', 'shirt_spain', 'doorLeaf', 'lightSwitch', 'redTubeMounts', 'lamp', 'lampShade',
+  'bed', 'phone', 'meshChair', 'meshChairBack', 'floorBits'];
+const CREASE = THREE.MathUtils.degToRad(34);
+let GEO = null;
+async function loadModels() {
+  const loader = new GLTFLoader();
+  const base = import.meta.env.BASE_URL;
+  const entries = await Promise.all(MODELS.map(async (name) => {
+    const gltf = await loader.loadAsync(`${base}models/${name}.glb`);
+    const parts = [];
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      parts.push({ geo: toCreasedNormals(o.geometry, CREASE), mat: o.material.name });
+    });
+    return [name, parts];
+  }));
+  GEO = Object.fromEntries(entries);
+}
+/** Puts a Forma model into `parent` (in the parent's frame), each part in its palette material. */
+function place(parent, name, { cast = true, receive = true, mats = {} } = {}) {
+  const g = new THREE.Group(); g.name = name;
+  for (const { geo, mat } of GEO[name]) {
+    const material = mats[mat] ?? M[mat] ?? (mat.startsWith('shirt_') ? M.shirt[mat.slice(6)] : null);
+    if (!material) throw new Error(`model ${name}: no material '${mat}'`);
+    const m = new THREE.Mesh(geo, material);
+    m.castShadow = cast; m.receiveShadow = receive;
+    g.add(m);
+  }
+  parent.add(g);
+  return g;
 }
 
 // ------------------------------------------------------------------ shell ----
@@ -145,13 +188,9 @@ function doorWall(inner, z0, z1, tex, { doorway = false } = {}) {
   box(inner, -2, 0.1, d0, d1, -0.3, 0.05, M.corridorFloor, { sharp: true, cast: false });
   box(inner, -0.1, 0.1, d0, d1, 0.05, 0.14, M.metal, { sharp: true, cast: false });
   const leaf = hinge(inner, -1.1, 0, d1 - .15, 'y', THREE.MathUtils.degToRad(78));
-  box(leaf, -0.2, 0.2, -8.7, 0, 0.1, dh - .25, M.door, { r: .05 });
-  for (const [a, b] of [[dh * .56, dh - 1.7], [1.5, dh * .47]]) box(leaf, -0.28, -0.2, -7.5, -1.2, a, b, M.doorFrame, { sharp: true, cast: false });
-  rodX(leaf, -1.3, -0.3, 10.8, -1.1, 0.1, M.chrome, { cast: false });                  // lever handle
-  cyl(leaf, -0.45, -1.1, 0.22, 10.5, 10.85, M.chrome, { cast: false }).rotation.z = Math.PI / 2;
+  place(leaf, 'doorLeaf');
   // a wall switch by the door
-  box(inner, 0, 0.35, d1 + 1.6, d1 + 3.0, 11.6, 13.0, M.white, { r: .06, cast: false });
-  box(inner, 0.35, 0.42, d1 + 1.95, d1 + 2.65, 12.0, 12.6, M.grey, { sharp: true, cast: false });
+  place(inner, 'lightSwitch', { cast: false });
 }
 
 function sWall(inner, x0, x1) {
@@ -165,13 +204,13 @@ function sWall(inner, x0, x1) {
  * An open laptop. Built in a local frame where the deck runs x = [-w/2, w/2], z = [0, d] with the hinge
  * on the z = 0 edge and the screen facing +z; `yaw` turns the whole thing (pi/2 makes it face +x).
  */
-function laptop(g, { x, y, z, yaw = 0, w, d, lid, body, screen, deck = null, tilt = 20, r = .1, section = null }) {
+function laptop(g, { x, y, z, yaw = 0, w, d, lid, model, screen, deck = null, tilt = 20, section = null }) {
   const grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = yaw; g.add(grp);
-  box(grp, -w / 2, w / 2, 0, d, 0, .22, body, { r });
+  place(grp, `${model}Base`);
   if (deck) plane(grp, '+y', .221, -w / 2 + .12, w / 2 - .12, .08, d - .08, flat('#FFFFFF', { map: deck }));
   else { plane(grp, '+y', .221, -w / 2 + .3, w / 2 - .3, .2, d * .6, flat('#1E1E22')); plane(grp, '+y', .221, -w * .22, w * .22, d * .66, d - .15, flat('#3A3A40')); }
   const h = hinge(grp, 0, .22, .06, 'x', -THREE.MathUtils.degToRad(tilt));
-  box(h, -w / 2, w / 2, -.16, 0, 0, lid, body, { r });
+  place(h, `${model}Lid`);
   const face = plane(h, '+z', .006, -w / 2 + .14, w / 2 - .14, .14, lid - .14, flat('#FFFFFF', { map: screen }));
   if (section) SCREENS[section] = face;
   // the screen throws a little warm light onto the deck (the main light on the desk at night)
@@ -181,19 +220,11 @@ function laptop(g, { x, y, z, yaw = 0, w, d, lid, body, screen, deck = null, til
 
 function wallDesk(inner, tex) {
   const [z0, z1, top] = [0.8, 14.2, 8.5];                              // 49 cm deep, 1.2 m long, 76 cm high
-  box(inner, 0, 5.4, z0, z1, top - .45, top, M.deskBlack, { r: .12 });
-  for (const bz of [2.0, 12.4]) {                                      // steel wall brackets
-    box(inner, 0.3, 4.7, bz, bz + .45, top - .85, top - .45, M.black, { r: .04 });
-    box(inner, 0.3, 0.75, bz, bz + .45, top - 5.4, top - .45, M.black, { r: .04 });
-    limb(inner, v(0.75, top - 5.2, bz + .22), v(4.5, top - .9, bz + .22), .16, M.black);
-  }
+  place(inner, 'wallDesk');                                            // the top, the steel brackets, the mug and the pen
   contact(inner, 0.4, 5.4, z0, z1, .18);
   // MacBook, screen facing into the room (+x), a notebook and pen, a mug
-  laptop(inner, { x: 1.1, y: top, z: 7.5, yaw: Math.PI / 2, w: 3.45, d: 2.45, lid: 2.25, body: M.silver, screen: tex.mac, deck: tex.deck, r: .08, section: 'projects' });
+  laptop(inner, { x: 1.1, y: top, z: 7.5, yaw: Math.PI / 2, w: 3.45, d: 2.45, lid: 2.25, model: 'laptopMac', screen: tex.mac, deck: tex.deck, section: 'projects' });
   journal(inner, tex, top);
-  rodZ(inner, 1.3, 3.7, 4.95, top + .09, .09, M.black, { cast: false });                     // the pen, beside it
-  cyl(inner, 4.3, 11.3, .48, top, top + 1.0, M.white);
-  ring(inner, 4.3, top + .55, 11.95, .38, .08, M.white, { axis: 'x', seg: 20, cast: false });
 }
 
 /**
@@ -203,23 +234,20 @@ function wallDesk(inner, tex) {
 function journal(inner, tex, top) {
   const g = new THREE.Group(); g.position.set(3.2, top, 3.0); g.rotation.y = Math.PI / 2; inner.add(g);   // local +x = world -z, local -z = world -x
   const W = 3.9, D = 2.7;
-  box(g, -W / 2 - .12, W / 2 + .12, -D / 2 - .12, D / 2 + .12, 0, .06, mat('#4C5A7A'), { r: .03 });     // the cover
-  box(g, -W / 2, -.02, -D / 2, D / 2, .06, .2, M.pillow, { r: .03, cast: false });                     // the two page blocks
-  box(g, .02, W / 2, -D / 2, D / 2, .06, .2, M.pillow, { r: .03, cast: false });
+  place(g, 'journalCover');                                                                           // the cover and the two page blocks
   SCREENS.about = plane(g, '+y', .205, -W / 2, W / 2, -D / 2, D / 2, flat('#FFFFFF', { map: tex.journal }));
   contact(inner, 1.6, 4.8, .9, 5.1, .16, top + .01);
 }
 
 function snoopyPicture(inner, tex) {
   const [z0, z1, y0, y1] = [2.6, 12.6, 12.8, 19.5];                    // 90 x 60 cm canvas, 1.15 m off the floor
-  box(inner, 0, 0.45, z0, z1, y0, y1, M.frameNavy, { r: .03 });
-  plane(inner, '+x', 0.46, z0 + .35, z1 - .35, y0 + .35, y1 - .35, mat('#FFFFFF', { map: tex.snoopy }));
+  place(inner, 'picture');                                              // the moulded frame and the backing board
+  plane(inner, '+x', 0.42, z0 + .35, z1 - .35, y0 + .35, y1 - .35, mat('#FFFFFF', { map: tex.snoopy }));
 }
 
 function neonSign(inner, tex) {
   const [z0, z1, y0] = [10.7, 13.7, 8.5];                               // a 27 x 17 cm light box leaning on the wall
-  box(inner, 0.12, 0.62, z0, z1, y0, y0 + 1.9, M.black, { r: .05 });
-  box(inner, 0.62, 0.72, z0 + .15, z1 - .15, y0 + .15, y0 + 1.75, M.white, { sharp: true, cast: false });
+  place(inner, 'neonSign');
   // the face: a milky white panel with the line in grey by day; at night the panel lights up amber
   const face = mat('#FFFFFF', { map: tex.neonOff, emissiveMap: tex.neon, emissive: '#FFFFFF', emissiveIntensity: 0 });
   emissive(face, '#FFFFFF', 1.3, { dark: '#17130F' });
@@ -255,137 +283,34 @@ function sLight(inner) {
 
 function monitorDesk(inner, tex) {
   const [x0, x1, z0, z1, top] = [5.2, 21.2, 0.4, 8.2, 8.5];            // 1.44 m x 70 cm gaming desk
-  const carbon = mat('#3E3E4A');
-  box(inner, x0, x1, z0, z1, top - .5, top, carbon, { r: .14 });
-  box(inner, x0 + .5, x1 - .5, z0 + .5, z1 - .5, top - .9, top - .5, M.black, { r: .06 });       // frame under the top
-  for (const lx of [x0 + .6, x1 - 1.3]) {                                                        // T legs
-    box(inner, lx, lx + .7, 3.95, 4.65, 0.4, top - .9, M.black, { r: .06 });
-    box(inner, lx - .15, lx + .85, z0 + .7, z1 - .7, 0, .55, M.black, { r: .12 });
-    box(inner, lx - .05, lx + .75, z0 + .9, z1 - .9, top - 1.1, top - .9, M.black, { r: .05 });
-  }
-  box(inner, x0 + 1.3, x1 - 1.3, z0 + 1.0, z0 + 1.5, 1.9, 2.4, M.black, { r: .06 });              // cross brace
+  place(inner, 'monitorDesk');                                         // the top, the frame, the T legs, the riser, the monitor, the mouse, the strip and the cables
   contact(inner, x0, x1, z0, z1, .2);
   // laptop on a riser, left
-  box(inner, 5.9, 9.6, 1.4, 4.6, top, top + 1.0, M.darkm, { r: .1 });
-  laptop(inner, { x: 7.75, y: top + 1.0, z: 2.0, w: 3.5, d: 2.4, lid: 2.3, body: M.darkm, screen: tex.code, section: 'work' });
+  laptop(inner, { x: 7.75, y: top + 1.0, z: 2.0, w: 3.5, d: 2.4, lid: 2.3, model: 'laptopWork', screen: tex.code, section: 'work' });
   // the monitor (27", landscape, on a low stand), and the keyboard in front of it
   const mx = 13.5;
-  box(inner, mx - 1.8, mx + 1.8, 3.4, 5.6, top, top + .25, M.black, { r: .1 });
-  box(inner, mx - .45, mx + .45, 3.9, 4.6, top + .25, top + 2.0, M.black, { r: .06 });
-  box(inner, mx - 3.65, mx + 3.65, 3.2, 3.55, top + 1.2, top + 5.45, M.black, { r: .08 });
   SCREENS.skills = plane(inner, '+z', 3.56, mx - 3.45, mx + 3.45, top + 1.4, top + 5.25, flat('#FFFFFF', { map: tex.dev }));
-  box(inner, mx - 2.2, mx + 2.2, 2.9, 3.2, top + 2.0, top + 4.6, M.darkm, { r: .1 });            // the back housing
   point(inner, mx, top + 3.3, 5.6, '#FFDDB0', 9, 13);                                             // the monitor lights the desk and him
-  keyboard(inner, 10.6, 15.5, 5.45, 7.0, top);
-  box(inner, 16.4, 17.5, 5.6, 6.6, top, top + .4, M.grey, { r: .22 });                           // mouse
-  rodZ(inner, 3.6, 5.5, 17.0, top + .08, .05, M.black, { cast: false });                          // mouse cable
-  ps5(inner, 19.4, 2.7, top);
-  dualsense(inner, 19.3, 5.6, top);
-  // power strip and cables on the floor under the desk
-  box(inner, 8.2, 11.4, 1.0, 1.9, 0, .5, M.white, { r: .08 });
-  for (const sx of [8.8, 9.8, 10.8]) box(inner, sx - .25, sx + .25, 1.1, 1.75, .5, .56, M.darkm, { sharp: true, cast: false });
-  tube(inner, [v(11.3, .3, 1.4), v(13.0, .35, 1.3), v(15.5, 1.2, 1.2), v(17.4, 4.5, 1.1), v(18.6, top - .95, 1.3)], .08, M.black, { seg: 40, radial: 6, cast: false });
-  tube(inner, [v(8.4, .3, 1.5), v(6.2, .3, 1.7), v(5.6, 2.0, 1.9), v(5.8, top - .95, 2.6)], .08, M.black, { seg: 30, radial: 6, cast: false });
+  place(inner, 'keyboard');
+  place(inner, 'ps5');
+  place(inner, 'dualsense');
+  contact(inner, 18.3, 20.5, 1.6, 3.8, .22, top + .01);
+  contact(inner, 18.2, 20.4, 4.9, 6.9, .2, top + .01);
 }
 
-/** PS5, standing on its stand against the wall: black body between two white plates that flare at the top. */
-function ps5(inner, x, z, top) {
-  const H = 4.3, D = 2.9;                                                                        // 39 x 26 x 10.4 cm
-  cyl(inner, x, z, 1.05, top, top + .12, M.psBlack, { seg: 36 });                                 // stand
-  box(inner, x - .38, x + .38, z - D / 2 + .1, z + D / 2 - .1, top + .12, top + H - .35, M.psBlack, { r: .08 });
-  for (const s of [-1, 1]) {
-    const g = hinge(inner, x + s * .4, top + .12, z, 'z', -s * .055);                               // the plates lean out a touch
-    box(g, s > 0 ? 0 : -.17, s > 0 ? .17 : 0, -D / 2, D / 2, 0, H - .12, M.psWhite, { r: .1 });
-    box(g, s > 0 ? -.02 : -.15, s > 0 ? .15 : .02, -D / 2 + .3, D / 2 - .3, H - .12, H + .1, M.psWhite, { r: .08 });   // the taller lip
-  }
-  box(inner, x - .2, x + .2, z + D / 2 - .14, z + D / 2 - .02, top + 1.2, top + 1.45, M.darkm, { sharp: true, cast: false });       // disc slot
-  contact(inner, x - 1.1, x + 1.1, z - 1.1, z + 1.1, .22, top + .01);
-}
 
-/** A small LED strip: white plastic by day, lit warm at night. */
-function ledStrip(inner, x0, x1, z0, z1, y0, y1) {
-  const m = flat('#E9E7E2');
-  themed(m, 'color', new THREE.Color('#E9E7E2'), new THREE.Color('#FFE6C2'));
-  return box(inner, x0, x1, z0, z1, y0, y1, m, { sharp: true, cast: false });
-}
 
-/** DualSense on the desk: white body, black face plate and touchpad, two sticks, two grips. */
-function dualsense(inner, x, z, top) {
-  box(inner, x - 1.0, x + 1.0, z - .55, z + .55, top, top + .5, M.psWhite, { r: .22 });
-  box(inner, x - .78, x + .78, z - .5, z + .45, top + .5, top + .56, M.psBlack, { r: .06, cast: false });
-  box(inner, x - .34, x + .34, z - .42, z + .02, top + .56, top + .6, M.darkm, { r: .05, cast: false });  // touchpad
-  for (const s of [-1, 1]) {
-    limb(inner, v(x + s * .72, top + .25, z + .2), v(x + s * .95, top + .22, z + 1.15), .28, M.psWhite);     // grips
-    cyl(inner, x + s * .42, z + .3, .13, top + .56, top + .8, M.psBlack, { seg: 14, cast: false });         // sticks
-  }
-  ledStrip(inner, x - .34, x + .34, z - .55, z - .4, top + .5, top + .62);                                     // light bar
-  contact(inner, x - 1.1, x + 1.1, z - .7, z + 1.3, .2, top + .01);
-}
 
-/** Mechanical keyboard: a case and 5 x 14 instanced keycaps with a darker modifier row. */
-function keyboard(inner, x0, x1, z0, z1, top) {
-  box(inner, x0, x1, z0, z1, top, top + .32, M.black, { r: .08 });
-  const cols = 14, rows = 5, kw = (x1 - x0 - .3) / cols, kd = (z1 - z0 - .3) / rows;
-  const caps = instanced(inner, new THREE.BoxGeometry(kw - .07, .14, kd - .07), M.key, cols * rows);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const edge = r === rows - 1 && (c < 3 || c > 9), space = r === rows - 1 && c >= 4 && c <= 9;
-    if (space && c > 4) continue;
-    const sx = space ? 6 : 1;
-    caps.place(x0 + .15 + (c + sx / 2) * kw, top + .39, z0 + .15 + (r + .5) * kd, sx, 1, 1, edge || space ? '#4A4A52' : r === 0 ? '#3A3A42' : '#2C2C33');
-  }
-  caps.done();
-}
 
 function guitar(inner) {
-  const cx = 13.5, y0 = 15.8, S = 0.6;                                 // hangs above the monitor, 1 m long
-  const body = new THREE.Shape();
-  const pts = [[0, 0], [1.9, 0.3], [2.7, 1.6], [2.6, 3.2], [1.9, 4.3], [2.0, 5.3], [2.6, 6.3], [2.2, 7.3], [1.2, 7.0], [0.5, 6.4], [-0.5, 6.4], [-1.3, 7.2], [-2.0, 8.2], [-2.5, 7.6], [-2.6, 6.2], [-2.1, 4.6], [-2.7, 3.3], [-2.8, 1.8], [-2.0, 0.4]].map(([x, y]) => new THREE.Vector2(x * S, y * S));
-  body.moveTo(0, 0); body.splineThru(pts.slice(1)); body.lineTo(0, 0);
-  const bodyMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(body, { depth: .55, bevelEnabled: true, bevelThickness: .08, bevelSize: .08, bevelSegments: 3, curveSegments: 24 }), M.guitar);
-  bodyMesh.position.set(cx, y0, 0.45); bodyMesh.castShadow = bodyMesh.receiveShadow = true; inner.add(bodyMesh);
-  const guard = new THREE.Shape();
-  [[0.3, 0.9], [1.9, 1.4], [2.1, 3.0], [1.6, 4.4], [0.6, 5.6], [-0.4, 5.4], [-0.9, 4.0], [-0.9, 2.4], [-0.3, 1.1]].forEach(([x, y], i) => (i ? guard.lineTo(x * S, y * S) : guard.moveTo(x * S, y * S)));
-  const guardMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(guard, { depth: .06, bevelEnabled: false }), M.pickguard);
-  guardMesh.position.set(cx, y0, 1.08); inner.add(guardMesh);
-  const zf = 1.08;                                                     // the body's front face
-  for (const y of [y0 + 1.9, y0 + 2.75, y0 + 3.6]) box(inner, cx - .35, cx + .35, zf, zf + .18, y, y + .22, M.darkm, { r: .04 });   // pickups
-  box(inner, cx - .42, cx + .42, zf, zf + .14, y0 + 1.15, y0 + 1.45, M.chrome, { r: .03 });                                       // bridge
-  for (const k of [-.3, .3]) cyl(inner, cx + k * 2.2, zf + .1, .08, y0 + 2.2, y0 + 2.3, M.chrome, { cast: false, seg: 10 }).rotation.x = Math.PI / 2;   // knobs
-  box(inner, cx - .3, cx + .3, 0.65, 0.95, y0 + 4.2, y0 + 9.4, M.maple, { r: .08 });                                             // neck
-  box(inner, cx - .3, cx + .3, 0.95, 1.02, y0 + 4.2, y0 + 9.4, M.fretboard, { sharp: true, cast: false });
-  const frets = instanced(inner, new THREE.BoxGeometry(.6, .05, .05), M.chrome, 20, { cast: false });
-  for (let i = 0; i < 20; i++) frets.place(cx, y0 + 4.45 + i * .26 * (1 - i * .012), 1.03, 1, 1, 1);
-  frets.done();
-  box(inner, cx - .5, cx + .5, 0.65, 0.95, y0 + 9.4, y0 + 11.0, M.guitar, { r: .1 });                                            // headstock
-  for (let i = 0; i < 6; i++) { const k = i - 2.5; cyl(inner, cx + (k < 0 ? -.62 : .62), 0.8, .07, y0 + 9.7 + (i % 3) * .4, y0 + 9.75 + (i % 3) * .4, M.chrome, { cast: false, seg: 8 }).rotation.z = Math.PI / 2; }
-  const strings = instanced(inner, new THREE.BoxGeometry(.025, 1, .025), M.chrome, 6, { cast: false });
-  for (let i = 0; i < 6; i++) strings.place(cx - .25 + i * .1, y0 + 5.95, 1.06, 1, 9.5, 1);
-  strings.done();
-  box(inner, cx - .3, cx + .3, 0.2, 0.65, y0 + 10.2, y0 + 10.6, M.metal, { r: .06 });                                            // wall hanger
+  place(inner, 'guitar');                                              // hangs above the monitor, 1 m long
 }
 
 function gamingChairWithMihir(inner) {
   const cx = 13.2, cz = 12.4;                                          // faces the monitor (-z); the camera sees his back
-  for (let i = 0; i < 5; i++) {                                        // five-star base on casters
-    const a = i * Math.PI * 2 / 5 + .3, ex = cx + Math.cos(a) * 2.9, ez = cz + Math.sin(a) * 2.9;
-    limb(inner, v(cx, .6, cz), v(ex, .5, ez), .22, M.black);
-    sphere(inner, ex, .32, ez, .32, M.darkm, { seg: 14 });
-  }
-  cyl(inner, cx, cz, .6, .3, 1.0, M.black);
-  cyl(inner, cx, cz, .32, 1.0, 4.2, M.chrome);
-  box(inner, cx - 1.3, cx + 1.3, cz - 1.0, cz + 1.0, 4.2, 4.7, M.black, { r: .1 });
-  box(inner, cx - 2.4, cx + 2.4, cz - 2.4, cz + 2.2, 4.7, 5.7, M.leather, { r: .45 });          // bucket seat, 51 cm
-  for (const sx of [cx - 2.4, cx + 1.6]) box(inner, sx, sx + .8, cz - 2.2, cz + 2.0, 5.7, 6.4, M.leather, { r: .3 });
+  place(inner, 'gamingChair');                                         // five-star base on casters, gas lift, bucket seat, armrests
   const back = hinge(inner, cx, 5.2, cz + 2.3, 'x', .1);                                       // backrest, leaning back a touch
-  box(back, -2.3, 2.3, 0, 1.0, 0, 9.4, M.leather, { r: .45 });
-  box(back, -1.4, 1.4, -.06, .02, 1.2, 8.6, M.leatherHi, { r: .05, cast: false });
-  for (const sx of [-2.6, 1.9]) box(back, sx, sx + .7, -.5, .6, 5.6, 9.0, M.leather, { r: .25 });   // wings
-  box(back, -1.6, 1.6, -.9, .05, 8.0, 9.2, M.leather, { r: .4 });                                 // headrest pillow
-  box(back, -1.7, 1.7, -.7, .05, 1.6, 2.8, M.leather, { r: .35 });                                // lumbar pillow
-  for (const sx of [cx - 3.2, cx + 2.5]) {                                                        // armrests
-    box(inner, sx + .15, sx + .55, cz - .6, cz + .4, 5.2, 7.4, M.black, { r: .08 });
-    box(inner, sx, sx + .75, cz - 1.8, cz + 1.0, 7.4, 7.85, M.black, { r: .2 });
-  }
+  place(back, 'gamingChairBack');                                                              // with its wings, headrest and lumbar pillows
   // Mihir, at the proportions of a 1.75 m man of a stocky build: seat 51 cm; hips 36 cm wide; 53 cm across
   // the shoulders; a 20 x 23 cm head on a thick neck; sitting height 91 cm. He faces the monitor (-z); the
   // camera sees his back and right side. `torso` and `head` are groups so he can look back. The arms are
@@ -515,31 +440,21 @@ function gamingChairWithMihir(inner) {
 
 // ---------------------------------------------------------------- the rack ----
 function wallShelves(inner) {
-  for (const hs of [16.5, 21.5]) box(inner, 23.0, 28.0, 0, 2.3, hs, hs + .5, M.black, { r: .06 });      // 45 cm floating shelves
+  place(inner, 'wallShelves');                                                                            // two floating shelves, the plant, the frame, the candle, the jar
   const [c0, cs] = [23.5, .9];                                                                            // Rubik's cube
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
     if (i && j && k && i < 2 && j < 2 && k < 2) continue;
     const m = [M.rubik[(i + j) % 6], M.rubik[(j + k + 2) % 6], M.rubik[(i * 2 + k) % 6], M.rubik[(i + k + 3) % 6], M.rubik[(i + j * 2 + 1) % 6], M.rubik[(j + 4) % 6]];
-    box(inner, c0 + i * cs / 3, c0 + (i + 1) * cs / 3 - .03, 0.6 + k * cs / 3, 0.6 + (k + 1) * cs / 3 - .03, 17.0 + j * cs / 3, 17.0 + (j + 1) * cs / 3 - .03, m, { sharp: true, cast: false });
+    box(inner, c0 + i * cs / 3, c0 + (i + 1) * cs / 3 - .03, 0.6 + k * cs / 3, 0.6 + (k + 1) * cs / 3 - .03, 17.0 + j * cs / 3, 17.0 + (j + 1) * cs / 3 - .03, m, { r: .03, cast: false });
   }
-  cyl(inner, 26.6, 1.2, .5, 17.0, 18.1, M.terracotta, { rTop: .58 });                                     // plant
-  cyl(inner, 26.6, 1.2, .3, 18.1, 19.4, M.green);
-  for (const [dx, dy, dz] of [[0, 1.5, 0], [.45, 1.0, .2], [-.4, 1.1, -.1], [.1, .7, .45]]) sphere(inner, 26.6 + dx, 18.1 + dy, 1.2 + dz, .36, M.green, { seg: 12, scale: [1.3, .8, 1] });
-  box(inner, 25.0, 25.6, 0.5, 1.7, 17.0, 18.6, M.white, { r: .04 });                                      // a small frame
-  cyl(inner, 24.0, 1.1, .45, 22.0, 24.2, M.candle);                                                       // candle
   sphere(inner, 24.0, 24.45, 1.1, .12, M.flame, { cast: false, seg: 8 });                                   // lit at night only
   point(inner, 24.0, 24.7, 1.3, '#FFA040', 3.5, 9);                                                        // the candle
   glow(inner, 24.0, 24.5, 1.4, 1.2, '#FFB060', .12);
-  cyl(inner, 26.4, 1.1, .7, 22.0, 23.7, M.white, { rTop: .62 });                                          // jar
-  box(inner, 25.0, 25.7, 1.3, 1.6, 22.0, 23.4, M.darkm, { r: .04 });
 }
 
 function shelfUnit(inner) {
-  const [x0, x1, z0, z1, H] = [23.0, 28.6, 0.8, 6.2, 13.2];                                              // 50 x 49 cm, 1.2 m
-  box(inner, x0, x1, z0, z0 + .5, 0, H, M.shelfWood, { r: .04 });                                          // back panel
-  box(inner, x0, x0 + .45, z0, z1, 0, H, M.shelfWood, { r: .04 });
-  box(inner, x1 - .45, x1, z0, z1, 0, H, M.shelfWood, { r: .04 });
-  for (const [a, b] of [[0, .6], [4.4, 4.9], [8.8, 9.3], [H - .5, H]]) box(inner, x0, x1, z0, z1, a, b, M.shelfWood, { r: .04 });
+  const [x0, x1, z0, z1] = [23.0, 28.6, 0.8, 6.2];                                                       // 50 x 49 cm, 1.2 m
+  place(inner, 'shelfUnit');                                                                              // back, sides, shelves, a box on two tiers
   contact(inner, x0, x1, z0, z1, .26);
   const books = instanced(inner, new THREE.BoxGeometry(1, 1, 1), M.book, 14);
   const rnd = seeded(5), pal = ['#C8302F', '#2E3A5E', '#E0B452', '#4F79B8', '#7E9C8A', '#F2F0EA', '#9C8AB8', '#D96A5A', '#2A2A30'];
@@ -550,46 +465,15 @@ function shelfUnit(inner) {
     bx += w + .04;
   }
   books.done();
-  box(inner, x0 + .8, x1 - 1.6, z0 + 1.0, z1 - .9, 4.9, 7.6, M.grey, { r: .08 });                        // a box, middle tier
   box(inner, x0 + .9, x1 - .9, z0 + 1.0, z1 - .8, .6, 3.6, M.weave, { r: .25 });                          // woven basket, bottom
-  box(inner, x0 + .5, x0 + 3.1, z0 + .7, z1 - 1.4, H, H + 2.4, M.white, { r: .08 });                      // a box on top
-}
-
-function shirtShape(hood, S) {
-  const s = new THREE.Shape();
-  const pts = [[-2.6, 0], [2.6, 0], [2.6, 8.6], [4.6, 9.6], [4.1, 12.4], [2.8, 11.9], [2.8, 13.9], [0.9, 14.7], [0, 14.1], [-0.9, 14.7], [-2.8, 13.9], [-2.8, 11.9], [-4.1, 12.4], [-4.6, 9.6], [-2.6, 8.6]];
-  pts.forEach(([x, y], i) => (i ? s.lineTo(x * S, y * S) : s.moveTo(x * S, y * S)));
-  s.closePath();
-  if (hood) { const h = new THREE.Shape(); h.absellipse(0, 14.6 * S, 2.4 * S, 1.6 * S, 0, Math.PI * 2, false, 0); return [s, h]; }
-  return [s];
 }
 
 function clothesRack(inner) {
-  const [x0, x1, zb, rodY] = [30.6, 40.6, 5.6, 17.8];                                                    // 90 cm rail at 1.6 m
-  for (const ux of [x0, x1 - .5]) {
-    box(inner, ux, ux + .5, zb - 1.9, zb + 1.9, 0, .45, M.metal, { r: .1 });
-    cyl(inner, ux + .25, zb, .2, .45, rodY - .2, M.metal);
-    for (const dz of [-1.7, 1.7]) sphere(inner, ux + .25, .2, zb + dz, .2, M.black, { seg: 10 });
-  }
-  rodX(inner, x0, x1, rodY, zb, .2, M.metal);
-  rodX(inner, x0 + .25, x1 - .25, 1.6, zb, .12, M.metal, { cast: false });                              // low bar
-  const kinds = ['grey', 'navy', 'red', 'hoodie', 'spain'], S = .55;
-  kinds.forEach((kind, i) => {
-    const x = 31.9 + i * 1.9;
-    const geo = new THREE.ExtrudeGeometry(shirtShape(kind === 'hoodie', S), { depth: .3, bevelEnabled: true, bevelThickness: .1, bevelSize: .1, bevelSegments: 3 });
-    const m = new THREE.Mesh(geo, M.shirt[kind]);
-    m.rotation.y = Math.PI / 2;                                                                           // hangs in the plane x = const, faces +x
-    m.position.set(x, rodY - 8.5, zb);
-    m.castShadow = m.receiveShadow = true;
-    inner.add(m);
-    const hy = rodY - 8.5 + 14.7 * S;                                                                     // the collar line
-    for (const dz of [-2.4, 2.4]) limb(inner, v(x + .15, hy - .1, zb + dz), v(x + .15, rodY - .5, zb), .06, M.metal, { cast: false });   // hanger arms
-    rodZ(inner, zb - 2.4, zb + 2.4, x + .15, hy - .1, .06, M.metal, { cast: false });
-    ring(inner, x + .15, rodY - .1, zb, .32, .05, M.metal, { axis: 'x', arc: Math.PI * 1.5, rotZ: Math.PI * .75, cast: false });   // hook
-    if (kind === 'spain') {
-      box(inner, x + .3, x + .42, zb - .55, zb + .55, hy - .9, hy - .3, M.maroon, { sharp: true, cast: false });
-      for (const dz of [-1, 1]) box(inner, x + .3, x + .42, zb + dz * 2.25 - .35, zb + dz * 2.25 + .35, hy - 2.8, hy - 1.3, M.maroon, { sharp: true, cast: false });
-    }
+  const [zb, rodY] = [5.6, 17.8];                                                                         // 90 cm rail at 1.6 m
+  place(inner, 'clothesRack');                                                                            // the stands, the rail, the low bar, five hangers
+  ['grey', 'navy', 'red', 'hoodie', 'spain'].forEach((kind, i) => {
+    const g = place(inner, `shirt_${kind}`);                                                              // hangs in the plane x = const, faces +x
+    g.position.set(31.9 + i * 1.9, rodY - 8.5, zb);
   });
 }
 
@@ -616,8 +500,7 @@ function redTube(inner) {
   // a milky diffuser tube by day; at night it is the red light over the door
   const tubeMat = emissive(mat('#F4F1EC'), '#FF4A22', 2.2, { dark: '#5A2A20', opacity: .8 });
   rodZ(inner, 17.4, 34.0, x, y, .3, tubeMat, { cast: false });
-  for (const z of [16.9, 34.0]) rodZ(inner, z, z + .5, x, y, .36, M.black, { cast: false });
-  for (const z of [19, 25.7, 32.4]) rodX(inner, 0, x, y, z, .07, M.metal, { cast: false });                              // wall brackets
+  place(inner, 'redTubeMounts', { cast: false });                                                         // end caps and wall brackets
   // the tube is a line source: three points along it stand in for it
   for (const z of [20.2, 25.7, 31.2]) point(inner, 2.4, y - .3, z, '#FF5A2A', 24, 30);
   for (const z of [19.5, 25.7, 31.9]) glow(inner, 1.4, y, z, 7, '#FF6A3A', .12);
@@ -625,26 +508,16 @@ function redTube(inner) {
 
 function lamp(inner) {
   const [x0, x1, z0, z1] = [0.9, 4.9, 39.6, 43.6];                                                        // shelf lamp, 36 cm square, 2 m
-  for (const [ux, uz] of [[x0, z0], [x1 - .4, z0], [x0, z1 - .4], [x1 - .4, z1 - .4]]) box(inner, ux, ux + .4, uz, uz + .4, 0, 17.4, M.black, { r: .05 });
-  for (const hs of [0.5, 6.4, 12.3]) box(inner, x0, x1, z0, z1, hs, hs + .5, M.black, { r: .05 });
+  place(inner, 'lamp');                                                                                   // the frame, three shelves, the speaker, a plant, the stem and the shade's rims
   contact(inner, x0, x1, z0, z1, .3);
-  box(inner, x0 + .5, x1 - .5, z0 + .6, z1 - .6, 6.9, 9.4, M.darkm, { r: .15 });                          // speaker
-  cyl(inner, x0 + 2.0, z1 - .58, .8, 8.15, 8.25, M.black, { cast: false }).rotation.x = Math.PI / 2;
-  cyl(inner, x0 + 2.0, z1 - .58, .3, 8.15, 8.28, M.grey, { cast: false }).rotation.x = Math.PI / 2;
   const books = instanced(inner, new THREE.BoxGeometry(1, 1, 1), M.book, 7);
   const pal = ['#C8302F', '#4F79B8', '#E0B452', '#2A2A30', '#7E9C8A', '#F2F0EA', '#9C8AB8'];
   let bx = x0 + .6;
   for (let i = 0; i < 7; i++) { const w = .35 + (i % 3) * .12, h = 2.2 + (i % 4) * .3; books.place(bx + w / 2, 1.0 + h / 2, z0 + 2.0, w, h, 2.6, pal[i]); bx += w + .05; }
   books.done();
-  cyl(inner, x0 + 2.0, z0 + 2.0, .55, 12.8, 13.4, M.white);                                               // a small plant on top
-  cyl(inner, x0 + 2.0, z0 + 2.0, .25, 13.4, 14.3, M.green);
-  for (const [dx, dy, dz] of [[0, 1.1, 0], [.4, .8, .2], [-.4, .9, -.2]]) sphere(inner, x0 + 2.0 + dx, 13.4 + dy, z0 + 2.0 + dz, .32, M.green, { seg: 12, scale: [1.3, .7, 1] });
   // the drum shade with a bulb inside: the one light that really lights this corner
   const cxl = (x0 + x1) / 2, czl = (z0 + z1) / 2;
-  cyl(inner, cxl, czl, 2.5, 17.4, 21.9, M.shadeFabric, { seg: 40, cast: false, receive: false });
-  ring(inner, cxl, 17.45, czl, 2.5, .06, M.black, { axis: 'y', seg: 40, cast: false });
-  ring(inner, cxl, 21.85, czl, 2.5, .06, M.black, { axis: 'y', seg: 40, cast: false });
-  cyl(inner, cxl, czl, .25, 17.4, 19.1, M.black, { cast: false });
+  place(inner, 'lampShade', { cast: false, receive: false });
   sphere(inner, cxl, 19.6, czl, .55, M.bulb, { cast: false, seg: 16 });
   // the bulb: a spot down through the open bottom of the shade (this one casts shadows: the shelf frame
   // and whatever stands near it draw on the floor and the wall), a spot up through the open top, and a
@@ -671,54 +544,26 @@ function roundRug(inner, tex) {
 // ----------------------------------------------------------------- the bed ----
 function bed(inner, tex) {
   const [x0, x1, z0, z1] = [14.0, 38.0, 29.0, 44.0];                                                      // 2.16 x 1.35 m
-  box(inner, x0, x1, z0, z1, 0, 3.0, M.bedframe, { r: .25 });
-  box(inner, x0 - .3, x0 + .3, z0 - .3, z1 + .3, 0, 7.6, M.bedframe, { r: .15 });                         // headboard at the door-wall end
-  box(inner, x0 + .5, x1 - .5, z0 + .5, z1 - .5, 3.0, 5.4, M.sheet, { r: .6 });
+  place(inner, 'bed');                                                                                    // frame on legs, slatted headboard, mattress, the blanket, two pillows
   contact(inner, x0, x1, z0, z1, .3);
-  box(inner, 22.0, x1 - .6, z0 + .8, z1 - .3, 5.4, 6.6, M.blanket, { r: .55 });                           // the grey blanket
-  box(inner, 22.0, 24.6, z0 + .8, z1 - .3, 6.6, 7.3, M.blanket, { r: .35 });                              // folded back edge
-  box(inner, 22.0, x1 - .6, z1 - .5, z1 + .2, 3.4, 5.6, M.blanket, { r: .3 });                            // draped over the front edge
-  for (const [pz0, pz1] of [[z0 + 1.2, z0 + 7.0], [z0 + 7.8, z0 + 13.8]]) box(inner, x0 + 1.0, x0 + 7.0, pz0, pz1, 5.4, 6.8, M.pillow, { r: .7 });
   // his phone, face up on the pillow by the headboard, screen lit
   const g = new THREE.Group(); g.position.set(18.4, 6.8, 32.6); g.rotation.y = -.22; inner.add(g);
-  box(g, -.8, .8, -1.6, 1.6, 0, .2, M.psBlack, { r: .08 });
+  place(g, 'phone');
   SCREENS.contact = plane(g, '+y', .205, -.7, .7, -1.5, 1.5, flat('#FFFFFF', { map: tex.phone }));
   point(g, 0, .8, 0, '#FFD9A8', 4.0, 7);
 }
 
 function meshChair(inner) {
   const cx = 31.0, cz = 20.6;                                                                             // faces the desks (-z); the camera sees its back
-  for (let i = 0; i < 5; i++) {
-    const a = i * Math.PI * 2 / 5 + .7, ex = cx + Math.cos(a) * 2.6, ez = cz + Math.sin(a) * 2.6;
-    limb(inner, v(cx, .55, cz), v(ex, .45, ez), .2, M.black);
-    sphere(inner, ex, .3, ez, .3, M.darkm, { seg: 14 });
-  }
-  cyl(inner, cx, cz, .3, .5, 4.3, M.chrome);
-  box(inner, cx - 2.1, cx + 2.1, cz - 2.1, cz + 2.0, 4.3, 5.2, M.black, { r: .4 });
+  place(inner, 'meshChair');                                                                              // base, gas lift, seat, armrests
   const back = hinge(inner, cx, 5.0, cz + 2.0, 'x', .12);
-  box(back, -2.0, 2.0, 0, .5, 0, 5.8, M.mesh, { r: .3 });
-  box(back, -2.05, 2.05, .05, .45, 0, 5.8, M.black, { r: .1, cast: false });
-  box(back, -1.9, 1.9, .5, .9, .3, 1.2, M.black, { r: .1 });
-  box(back, -.3, .3, .1, .4, 5.8, 6.5, M.black, { sharp: true });
-  box(back, -1.3, 1.3, -.2, .5, 6.5, 8.0, M.black, { r: .3 });                                             // headrest
-  for (const ax of [cx - 2.7, cx + 2.1]) { box(inner, ax + .15, ax + .45, cz - .5, cz + .3, 5.2, 6.9, M.black, { r: .06 }); box(inner, ax, ax + .6, cz - 1.5, cz + 1.0, 6.9, 7.25, M.black, { r: .15 }); }
+  place(back, 'meshChairBack');                                                                           // the mesh in its frame, the lumbar bar, the headrest
   contact(inner, cx - 2.4, cx + 2.4, cz - 2.4, cz + 2.4, .18);
 }
 
 function floorBits(inner) {
-  for (const [sx, sz, ry] of [[17.0, 26.4, .1], [18.8, 26.6, -.08]]) {                                   // slippers
-    const g = new THREE.Group(); g.position.set(sx, 0, sz); g.rotation.y = ry; inner.add(g);
-    box(g, -.65, .65, -1.5, 1.5, 0, .35, M.grey, { r: .2 });
-    box(g, -.6, .6, -1.3, -.2, .35, .95, M.darkm, { r: .3 });
-  }
-  box(inner, 39.6, 42.0, 29.6, 31.4, 0, 4.8, M.black, { r: .5 });                                         // backpack, by the foot of the bed
-  box(inner, 39.4, 42.2, 29.4, 31.6, 4.8, 5.6, M.darkm, { r: .4 });
-  box(inner, 40.0, 41.6, 31.4, 31.7, 1.0, 2.2, M.darkm, { r: .1, cast: false });
-  limb(inner, v(39.8, 5.4, 30.5), v(40.3, 6.6, 30.5), .12, M.darkm);
-  limb(inner, v(41.8, 5.4, 30.5), v(41.3, 6.6, 30.5), .12, M.darkm);
+  place(inner, 'floorBits');                                                                              // slippers, the backpack, the water bottle
   contact(inner, 39.6, 42.0, 29.6, 31.4, .3);
-  cyl(inner, 36.5, 24.0, .4, 0, 2.6, mat('#6C8BC8'));                        // water bottle
-  cyl(inner, 36.5, 24.0, .3, 2.6, 3.0, M.white);
 }
 
 // --------------------------------------------------------------- the window ----
@@ -762,6 +607,23 @@ function setWindow(g) {
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 /** Builds the room a piece at a time, yielding a frame between pieces so the page stays responsive while it does. */
+/**
+ * Runs a builder and records the world bounds of what it added (dev only: lets a test compare the room
+ * object by object against an earlier build).
+ */
+export const BUILT = {};
+function track(name, parent, fn) {
+  const before = new Set(parent.children);
+  const r = fn();
+  if (import.meta.env.DEV) {
+    parent.updateMatrixWorld(true);
+    const b = new THREE.Box3();
+    for (const c of parent.children) if (!before.has(c)) c.traverse((o) => { if (o.isMesh && !o.userData.noPick) b.union(new THREE.Box3().setFromObject(o)); });
+    BUILT[name] = b.isEmpty() ? null : [b.min.toArray(), b.max.toArray()].map((v) => v.map((n) => +n.toFixed(2)));
+  }
+  return r;
+}
+
 export async function buildRoom(scene) {
   const tex = {
     tiles: T.tiles(), weave: T.weave(), mac: T.macScreen(), deck: T.macDeck(), code: T.codeScreen(), dev: T.devScreen(), phone: T.phoneScreen(),
@@ -769,6 +631,7 @@ export async function buildRoom(scene) {
     photos: Array.from({ length: 12 }, (_, i) => T.photoPrint(i)), journal: T.journal(),
   };
   M = materials(tex);
+  await loadModels();
   await nextFrame();
   const pieces = {};
   for (const name of Object.keys(PIECES)) {
@@ -784,35 +647,35 @@ export async function buildRoom(scene) {
   }
   const P = pieces;
   // the corner
-  doorWall(P.battle.inner, 0, 17, tex);
-  sWall(P.battle.inner, 0, 22);
-  snoopyPicture(P.battle.inner, tex);
-  neonSign(P.battle.inner, tex);
-  wallDesk(P.battle.inner, tex);
-  sLight(P.battle.inner);
-  monitorDesk(P.battle.inner, tex);
-  guitar(P.battle.inner);
-  const figure = gamingChairWithMihir(P.battle.inner);
+  track('doorWall_0_17_tex', P.battle.inner, () => doorWall(P.battle.inner, 0, 17, tex));
+  track('sWall_0_22', P.battle.inner, () => sWall(P.battle.inner, 0, 22));
+  track('snoopyPicture', P.battle.inner, () => snoopyPicture(P.battle.inner, tex));
+  track('neonSign', P.battle.inner, () => neonSign(P.battle.inner, tex));
+  track('wallDesk', P.battle.inner, () => wallDesk(P.battle.inner, tex));
+  track('sLight', P.battle.inner, () => sLight(P.battle.inner));
+  track('monitorDesk', P.battle.inner, () => monitorDesk(P.battle.inner, tex));
+  track('guitar', P.battle.inner, () => guitar(P.battle.inner));
+  const figure = track('gamingChairWithMihir', P.battle.inner, () => gamingChairWithMihir(P.battle.inner));
   await nextFrame();
   // the rack
-  sWall(P.rack.inner, 22, 44);
-  wallShelves(P.rack.inner);
-  shelfUnit(P.rack.inner);
-  clothesRack(P.rack.inner);
-  footballBall(P.rack.inner, tex);
+  track('sWall_22_44', P.rack.inner, () => sWall(P.rack.inner, 22, 44));
+  track('wallShelves', P.rack.inner, () => wallShelves(P.rack.inner));
+  track('shelfUnit', P.rack.inner, () => shelfUnit(P.rack.inner));
+  track('clothesRack', P.rack.inner, () => clothesRack(P.rack.inner));
+  track('footballBall', P.rack.inner, () => footballBall(P.rack.inner, tex));
   await nextFrame();
   // the door
-  doorWall(P.door.inner, 17, 44, tex, { doorway: true });
-  collage(P.door.inner, 20.0, 19.5, tex, 0);
-  collage(P.door.inner, 37.8, 19.5, tex, 4);
-  redTube(P.door.inner);
-  lamp(P.door.inner);
-  roundRug(P.door.inner, tex);
+  track('doorWall_17_44_tex_doorway_true', P.door.inner, () => doorWall(P.door.inner, 17, 44, tex, { doorway: true }));
+  track('collage_20_0_19_5_tex_0', P.door.inner, () => collage(P.door.inner, 20.0, 19.5, tex, 0));
+  track('collage_37_8_19_5_tex_4', P.door.inner, () => collage(P.door.inner, 37.8, 19.5, tex, 4));
+  track('redTube', P.door.inner, () => redTube(P.door.inner));
+  track('lamp', P.door.inner, () => lamp(P.door.inner));
+  track('roundRug', P.door.inner, () => roundRug(P.door.inner, tex));
   await nextFrame();
   // the bed
-  bed(P.bed.inner, tex);
-  meshChair(P.bed.inner);
-  floorBits(P.bed.inner);
+  track('bed', P.bed.inner, () => bed(P.bed.inner, tex));
+  track('meshChair', P.bed.inner, () => meshChair(P.bed.inner));
+  track('floorBits', P.bed.inner, () => floorBits(P.bed.inner));
   windowWall(P.door.inner);
 
   return { pieces, figure };
