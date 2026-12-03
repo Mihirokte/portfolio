@@ -8,7 +8,7 @@ lives on a real surface in it: about in the open journal on the desk, work in an
 projects on the MacBook, skills in a terminal on the monitor, contact in a chat on the phone. Opening a
 pointer (or clicking the surface itself) flies the camera across the room until that surface faces you and
 fills the view at one CSS pixel per screen pixel; the interface boots there and you use it in place. The
-terminal takes commands (`help`, `open work`, `theme day`); `Esc`, the wordmark or a click off the screen
+room turns: drag to orbit round the open corner, scroll or pinch to zoom, double-click to reset. The terminal takes commands (`help`, `open work`, `theme day`); `Esc`, the wordmark or a click off the screen
 flies back out. Night by default, day on the switch.
 
 - `index.html` — the page, and every screen's markup and copy
@@ -16,7 +16,7 @@ flies back out. Night by default, day on the switch.
   geometry, the palette, the surfaces the screens live on), `screens.js` (what each screen does),
   `textures.js` (canvas-drawn screens and prints, as seen from across the room), `helpers.js` (primitives,
   the flat toon material, theme registry)
-- `models/` — the furniture, modelled for Forma: `room.models.mjs` (every piece, in room coordinates), `kit.mjs` (writes Forma-Pipe from room coordinates), `build.mjs` (`npm run models`: evaluates each with `forma eval --strict`, fails on anything not watertight, compacts and writes `public/models/*.glb`); `models/forma/` keeps the generated scripts
+- `models/` — the furniture, modelled for Forma: `room.models.mjs` (every piece, in room coordinates), `figure.models.mjs` (me, in the frames the rig moves), `kit.mjs` (writes Forma-Pipe from room coordinates), `build.mjs` (`npm run models`: evaluates each with `forma eval --strict`, fails on anything not watertight, compacts and writes `public/models/*.glb`); `models/forma/` keeps the generated scripts
 - `public/fonts`, `public/img` — Inter (variable, OFL), the photo
 
 Commands: `npm run dev`, `npm run build` (to `docs/`), `npm run lint`.

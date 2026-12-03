@@ -7,17 +7,22 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 export const UP = new THREE.Vector3(0, 1, 0);
 
-// The look: a vector illustration. Every surface is a flat fill in one of three tones, picked by which way
-// it faces (top, left, right), with no gloss, no reflections, no micro-texture. Three.js's toon shading
-// does exactly that when the gradient map has three texels: each light's contribution is stepped to one
-// of the three values below, so a box reads as three flat faces and a sphere as three flat bands.
-const TONES = [0.45, 0.72, 1.0];
+// The look: soft, illustrated light. No gloss, no reflections, no micro-texture: each light's contribution
+// goes through one smooth ramp (three.js's toon shading with a gradient map), lifted so the side away from
+// the light never falls below 45% and rising gently to full where a surface faces it. Flat faces still get
+// one even tone each (so a box reads as three planes), and round things shade as round instead of banding.
+const RAMP = { floor: 0.45, from: 0.12, to: 0.92, steps: 64 };
 let _gradient = null;
 function gradientMap() {
   if (_gradient) return _gradient;
-  const data = new Uint8Array(TONES.map((t) => Math.round(t * 255)));
-  const t = new THREE.DataTexture(data, TONES.length, 1, THREE.RedFormat);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
+  const { floor, from, to, steps } = RAMP;
+  const data = new Uint8Array(steps);
+  for (let i = 0; i < steps; i++) {
+    const x = Math.min(1, Math.max(0, (i / (steps - 1) - from) / (to - from)));
+    data[i] = Math.round((floor + (1 - floor) * x * x * (3 - 2 * x)) * 255);
+  }
+  const t = new THREE.DataTexture(data, steps, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
   t.colorSpace = THREE.NoColorSpace;
   t.needsUpdate = true;
   return (_gradient = t);

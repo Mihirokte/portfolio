@@ -4,6 +4,7 @@
 // move (laptop lids, the chair backs) are written in the local frame their group uses in room.js.
 // Material names are keys of the room's palette (M in room.js), which supplies the real colours.
 import { model } from './kit.mjs';
+import figure from './figure.models.mjs';
 
 const TOP = 8.5;                                   // desk height (76 cm)
 const models = [];
@@ -13,7 +14,7 @@ const def = (name, build) => models.push({ name, build: () => { const m = model(
 def('wallDesk', (m) => {
   const [z0, z1] = [0.8, 14.2];
   // the top: a slab with a rounded front lip
-  m.box(0, 5.4, z0, z1, TOP - .45, TOP, 'deskBlack', { r: .14, segs: 3 });
+  m.box(0, 5.4, z0, z1, TOP - .45, TOP, 'deskBlack', { r: .45, segs: 4, edges: 'vertical', ops: ['bevel(top_rim, .12, segs=3)', 'bevel(bottom_rim, .06, segs=2)'] });
   // two steel gusset brackets under it, one each end
   for (const bz of [2.0, 12.4]) {
     m.slab([[0.3, TOP - 5.3], [0.78, TOP - 5.3], [4.7, TOP - .9], [4.7, TOP - .45], [0.3, TOP - .45]], bz, .4, 'black', { r: .05 });
@@ -36,7 +37,7 @@ def('journalCover', (m) => {
 
 def('monitorDesk', (m) => {
   const [x0, x1, z0, z1] = [5.2, 21.2, 0.4, 8.2];
-  m.box(x0, x1, z0, z1, TOP - .5, TOP, 'carbon', { r: .16, segs: 3 });
+  m.box(x0, x1, z0, z1, TOP - .42, TOP, 'carbon', { r: .7, segs: 5, edges: 'vertical', ops: ['bevel(top_rim, .12, segs=3)', 'bevel(bottom_rim, .06, segs=2)'] });
   m.box(x0 + .5, x1 - .5, z0 + .5, z1 - .5, TOP - .9, TOP - .5, 'black', { r: .06 });          // frame under the top
   for (const lx of [x0 + .6, x1 - 1.3]) {
     m.box(lx, lx + .7, 3.95, 4.65, 0.4, TOP - .9, 'black', { r: .1, edges: 'vertical' });        // the column
@@ -138,8 +139,9 @@ def('gamingChair', (m) => {
   m.cyl(cx, cz, .3, 1.0, 4.3, 'chrome', { segs: 24 });
   m.box(cx - 1.3, cx + 1.3, cz - 1.0, cz + 1.0, 4.2, 4.7, 'black', { r: .12 });
   // the bucket seat: a soft cushion with raised side bolsters
-  m.soft(cx - 2.4, cx + 2.4, cz - 2.4, cz + 2.2, 4.7, 5.75, 'leather', { r: .45 });
-  for (const sx of [cx - 2.4, cx + 1.6]) m.soft(sx, sx + .8, cz - 2.2, cz + 2.0, 5.5, 6.45, 'leather', { r: .32 });
+  m.loft([[4.7, se(cx, cz - .1, 2.2, 2.15, 3.2)], [5.2, se(cx, cz - .1, 2.4, 2.3, 3.4)], [5.7, se(cx, cz - .1, 2.36, 2.26, 3.2)], [5.82, se(cx, cz - .1, 2.1, 2.0, 2.8)]], 'leather', { segs: 32 });
+  // side bolsters: long soft rolls along each edge, rising toward the front
+  for (const sx of [-1, 1]) m.limb([cx + sx * 1.95, 5.85, cz + 1.7], [cx + sx * 2.0, 6.2, cz - 1.9], .42, .5, 'leather', { segs: 20 });
   for (const sx of [cx - 3.2, cx + 2.5]) {
     m.box(sx + .15, sx + .55, cz - .6, cz + .4, 5.2, 7.45, 'black', { r: .12, edges: 'vertical' });
     m.soft(sx, sx + .75, cz - 1.8, cz + 1.0, 7.4, 7.9, 'black', { r: .2 });
@@ -148,11 +150,13 @@ def('gamingChair', (m) => {
 
 // in the back's hinge frame (room.js: hinge at the seat's rear edge, leaning back): x across, z back, y up
 def('gamingChairBack', (m) => {
-  m.soft(-2.3, 2.3, 0, 1.0, 0, 9.4, 'leather', { r: .45 });
-  m.box(-1.4, 1.4, -.08, .02, 1.2, 8.6, 'leatherHi', { r: .05 });
-  for (const sx of [-2.6, 1.9]) m.soft(sx, sx + .7, -.5, .6, 5.6, 9.0, 'leather', { r: .25 });
-  m.soft(-1.6, 1.6, -.9, .05, 8.0, 9.2, 'leather', { r: .4 });
-  m.soft(-1.7, 1.7, -.7, .05, 1.6, 2.8, 'leather', { r: .35 });
+  // a moulded shell: hollow in front, rounded behind, wings at the shoulders, narrowing to the headrest
+  const sec = (y, w, wing, depth) => [y, crescent(0, w, wing, depth, 18)];
+  m.loft([sec(0, 2.2, .15, 1.0), sec(1.8, 2.25, .2, 1.05), sec(4.0, 2.3, .3, 1.0), sec(5.8, 2.55, .65, 1.05), sec(7.4, 2.35, .55, 1.0), sec(8.6, 1.75, .3, .95), sec(9.4, 1.55, .2, .85)], 'leather', { segs: 36 });
+  // the stitched centre panel, the headrest and lumbar pillows
+  m.loft([[1.2, crescent(0, 1.35, .05, .1, 12, -.02)], [8.4, crescent(0, 1.35, .05, .1, 12, -.02)]], 'leatherHi', { segs: 12 });
+  m.soft(-1.5, 1.5, -.75, .05, 8.0, 9.15, 'leather', { r: .45 });
+  m.soft(-1.6, 1.6, -.6, .05, 1.6, 2.8, 'leather', { r: .45 });
 });
 
 def('laptopMacBase', (m) => laptopBase(m, 3.45, 2.45, 'silver', .1, true));
@@ -279,19 +283,24 @@ def('lampShade', (m) => {
 // ----------------------------------------------------------------------- the bed ----
 def('bed', (m) => {
   const [x0, x1, z0, z1] = [14.0, 38.0, 29.0, 44.0];
-  // the frame: side rails on four short legs, and a slatted panel headboard
-  m.box(x0 + .3, x1, z0, z1, 1.0, 3.0, 'bedframe', { r: .2, segs: 2 });
-  for (const [lx, lz] of [[x0 + .4, z0 + .2], [x1 - .8, z0 + .2], [x0 + .4, z1 - .8], [x1 - .8, z1 - .8]]) m.box(lx, lx + .6, lz, lz + .6, 0, 1.2, 'bedframe', { r: .1 });
-  m.box(x0 - .3, x0 + .3, z0 - .3, z1 + .3, 0, 7.6, 'bedframe', { r: .2, segs: 3 });
-  for (let i = 0; i < 5; i++) { const zz = z0 + 1.0 + i * 3.0; m.box(x0 + .25, x0 + .42, zz, zz + 1.8, 3.4, 7.0, 'bedframeHi', { r: .08 }); }
-  // the mattress, the sheet on it
-  m.soft(x0 + .5, x1 - .5, z0 + .5, z1 - .5, 3.0, 5.45, 'sheet', { r: .7 });
-  // the blanket: a thick quilt over the lower two thirds, folded back at the top, falling over the side
-  m.soft(22.0, x1 - .6, z0 + .8, z1 - .3, 5.0, 6.6, 'blanket', { r: .6 });
-  m.soft(22.0, 24.8, z0 + .8, z1 - .3, 6.2, 7.3, 'blanket', { r: .45 });
-  m.soft(22.0, x1 - .6, z1 - .7, z1 + .2, 3.2, 6.2, 'blanket', { r: .38 });
-  // two pillows, plump in the middle
-  for (const [pz0, pz1] of [[z0 + 1.2, z0 + 7.0], [z0 + 7.8, z0 + 13.8]]) m.soft(x0 + 1.0, x0 + 7.0, pz0, pz1, 5.3, 6.9, 'pillow', { r: .75 });
+  // an upholstered frame on four short legs, and a padded headboard
+  m.soft(x0 + .3, x1, z0, z1, .9, 3.1, 'bedframe', { r: .45 });
+  for (const [lx, lz] of [[x0 + .5, z0 + .3], [x1 - .9, z0 + .3], [x0 + .5, z1 - .9], [x1 - .9, z1 - .9]]) m.cyl(lx + .2, lz + .2, .22, 0, 1.0, 'bedframe', { rTop: .3, segs: 16 });
+  m.soft(x0 - .45, x0 + .45, z0 - .3, z1 + .3, 0, 7.9, 'upholstery', { r: .42 });
+  for (let i = 0; i < 4; i++) m.soft(x0 + .3, x0 + .62, z0 + .4 + i * 3.8, z0 + 3.9 + i * 3.8, 3.4, 7.4, 'upholstery', { r: .3 });
+  // the mattress, its sheet
+  m.soft(x0 + .5, x1 - .5, z0 + .5, z1 - .5, 3.0, 5.5, 'sheet', { r: .8 });
+  // the duvet: lofted along the bed, thick on top, rolled over the front edge and falling down it, a
+  // little uneven along its length
+  const secs = [];
+  for (let i = 0; i <= 8; i++) {
+    const x = 22.0 + i * (x1 - .6 - 22.0) / 8, w = Math.sin(i * 1.7) * .12, d = Math.cos(i * 1.3) * .2;
+    secs.push([x, [[5.05, z0 + .9], [6.15 + w, z0 + 1.2], [6.55 + w, z0 + 4.5], [6.6 + w, z1 - 4.0], [6.4 + w, z1 - 1.2], [5.95, z1 - .05], [5.1, z1 + .28], [3.3 + d, z1 + .26], [3.15 + d, z1 - .05], [4.8, z1 - .7], [5.0, z0 + 1.6]]]);
+  }
+  m.loftX(secs, 'blanket', { segs: 32 });
+  m.soft(22.0, 24.9, z0 + .8, z1 - .3, 6.0, 7.25, 'blanket', { r: .55 });
+  // two plump pillows
+  for (const [pz0, pz1] of [[z0 + 1.2, z0 + 7.0], [z0 + 7.8, z0 + 13.8]]) m.soft(x0 + 1.0, x0 + 7.0, pz0, pz1, 5.3, 7.0, 'pillow', { r: .85 });
 });
 
 def('phone', (m) => {
@@ -314,12 +323,12 @@ def('meshChair', (m) => {
 });
 
 def('meshChairBack', (m) => {
-  // in the back's hinge frame (room.js): x across, z back, y up
-  m.raw('extrude2d([(-2.05,0),(2.05,0),(1.95,5.8),(-1.95,5.8)], 0, .5, holes=[[(-1.75,.3),(1.75,.3),(1.67,5.5),(-1.67,5.5)]]) | bevel(top_rim, .08, segs=2) | rot(90,0,0)', 'black');
-  m.box(-1.75, 1.75, .1, .4, .3, 5.5, 'mesh');
-  m.box(-1.9, 1.9, .5, .95, .3, 1.2, 'black', { r: .15 });
-  m.box(-.3, .3, .1, .45, 5.75, 6.55, 'black', { r: .08 });
-  m.soft(-1.3, 1.3, -.2, .5, 6.5, 8.0, 'black', { r: .3 });
+  // in the back's hinge frame (room.js): x across, z back, y up. A curved frame with the mesh stretched in it
+  m.loft([[0, crescent(0, 2.0, .3, .5, 16)], [3.0, crescent(0, 2.05, .4, .5, 16)], [5.8, crescent(0, 1.9, .3, .5, 16)]], 'black', { segs: 24 });
+  m.loft([[.35, crescent(0, 1.75, .27, .1, 16, -.06)], [5.45, crescent(0, 1.65, .27, .1, 16, -.06)]], 'mesh', { segs: 16 });
+  m.soft(-1.9, 1.9, .45, .95, .3, 1.2, 'black', { r: .2 });
+  m.box(-.3, .3, .1, .45, 5.75, 6.55, 'black', { r: .1 });
+  m.soft(-1.3, 1.3, -.2, .5, 6.5, 8.0, 'black', { r: .35 });
 });
 
 def('floorBits', (m) => {
@@ -339,7 +348,27 @@ def('floorBits', (m) => {
   m.cyl(36.5, 24.0, .32, 2.6, 3.05, 'white', { segs: 24, bevel: .06 });
 });
 
+figure(def);
+
 // ---------------------------------------------------------------------- helpers ----
+/** A superellipse section: half-width w along x, half-depth d along z, exponent n. */
+function se(cx, cz, w, d, n = 2.5, k = 28) {
+  const e = 2 / n;
+  return Array.from({ length: k }, (_, i) => { const t = -i / k * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); return [cx + w * Math.sign(c) * Math.abs(c) ** e, cz + d * Math.sign(s) * Math.abs(s) ** e]; });
+}
+/**
+ * A chair-back section in (x, z): `hw` half-wide, its front hollowed `wing` toward -z at the edges (where the
+ * wings come forward), `depth` thick at the middle and thinner at the edges, front face at z = z0.
+ */
+function crescent(cx, hw, wing, depth, k = 18, z0 = 0) {
+  const front = [], back = [];
+  for (let i = 0; i <= k; i++) {
+    const t = i / k * 2 - 1, x = cx + t * hw;
+    front.push([x, z0 - wing * Math.abs(t) ** 3]);
+    back.push([x, z0 + depth * (1 - .45 * t * t) - wing * Math.abs(t) ** 3 * .6]);
+  }
+  return [...front, ...back.reverse()];
+}
 function rect(cx, cz, hx, hz) { return [[cx - hx, cz - hz], [cx + hx, cz - hz], [cx + hx, cz + hz], [cx - hx, cz + hz]]; }
 function ellipse(cx, cz, rx, rz, n) { return Array.from({ length: n }, (_, i) => { const a = -i / n * Math.PI * 2; return [cx + Math.cos(a) * rx, cz + Math.sin(a) * rz]; }); }
 /** A closed polyline made smooth: Chaikin corner-cutting, `n` rounds. */

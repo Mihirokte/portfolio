@@ -1,4 +1,4 @@
-p0 = box(5.4,13.4,0.45, at=(2.7,-7.5,8.275)) | bevel(all, 0.14, segs=3) | mat("deskBlack")
+p0 = box(5.4,13.4,0.45, at=(2.7,-7.5,8.275)) | bevel(vertical, 0.224, segs=4) | bevel(top_rim, .12, segs=3) | bevel(bottom_rim, .06, segs=2) | mat("deskBlack")
 p1 = extrude2d([(0.3,3.2),(0.78,3.2),(4.7,7.6),(4.7,8.05),(0.3,8.05)], 0, 0.4) | bevel(top_rim, 0.05, segs=2) | bevel(bottom_rim, 0.05, segs=2) | rot(90,0,0) | move(0,-2,0) | mat("black")
 p2 = box(0.3,1,5.05, at=(0.17,-2.2,5.525)) | bevel(all, 0.06, segs=2) | mat("black")
 p3 = extrude2d([(0.3,3.2),(0.78,3.2),(4.7,7.6),(4.7,8.05),(0.3,8.05)], 0, 0.4) | bevel(top_rim, 0.05, segs=2) | bevel(bottom_rim, 0.05, segs=2) | rot(90,0,0) | move(0,-12.4,0) | mat("black")

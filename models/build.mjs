@@ -27,16 +27,17 @@ function run(script, glb = null) {
   writeFileSync(file, script);
   try {
     return JSON.parse(execFileSync(forma, ['eval', '--strict', '--json', ...(glb ? ['--out', glb] : []), file], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }));
-  } catch { return null; }
+  } catch (e) { if (process.env.DEBUG) console.log("  run failed:", String(e.stdout || "").slice(0, 200), String(e.stderr || "").slice(0, 200), e.message.slice(0, 200)); return null; }
 }
 const sound = (r, k) => r && r.ok && r.parts[k] && r.parts[k].watertight && r.parts[k].non_manifold_edges === 0;
 
 /** Splits a generated script into its part definitions and the final union line. */
 function parse(script, name) {
-  const lines = script.trim().split('\n').filter((l) => !l.startsWith(`${name} =`));
-  const order = [];
-  for (const l of lines) { const k = l.split(' =')[0]; if (!order.includes(k)) order.push(k); }
-  return { body: lines.join('\n'), order };
+  const all = script.trim().split('\n');
+  const final = all.find((l) => l.startsWith(`${name} =`));
+  // the parts are the ones the model's own union line names (helper solids for cuts are not parts)
+  const order = [...final.slice(name.length + 2).matchAll(/\b(p\d+)\b/g)].map((m) => m[1]);
+  return { body: all.filter((l) => l !== final).join('\n'), order: [...new Set(order)] };
 }
 
 /** The parts grouped into solids that each union cleanly. */
@@ -131,10 +132,14 @@ for (const { name, build } of models) {
   const { body, order } = parse(script, name);
   const groups = solids(name, body, order);
   const meshes = []; let tris = 0, ok = true;
-  for (const [gi, g] of groups.entries()) {
+  // a group that unioned when it was formed can still fail on the final run (Forma's union is not
+  // perfectly repeatable on borderline contacts): such a group is split into its parts
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi];
     const glb = join(tmp, `${name}-${gi}.glb`);
-    const r = run(`${body}\nS = ${g[0]}${g.slice(1).map((k) => ` | add(${k})`).join('')}\n`, glb);
-    if (!sound(r, 'S')) { ok = false; break; }
+    let r = run(`${body}\nS = ${g[0]}${g.slice(1).map((k) => ` | add(${k})`).join('')}\n`, glb);
+    if (!sound(r, 'S') && g.length > 1) { groups.splice(gi, 1, ...g.map((k) => [k])); gi--; continue; }
+    if (!sound(r, 'S')) { ok = false; if (process.env.DEBUG) console.log('  group', gi, g, r ? JSON.stringify(r.parts?.S ?? r).slice(0, 300) : 'rejected'); break; }
     tris += r.parts.S.tris;
     meshes.push(readGlb(glb).map(weld));
     rmSync(glb);

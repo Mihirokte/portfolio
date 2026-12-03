@@ -26,6 +26,10 @@ const HOME = [0.05, 0.95, 0.09, 0.93], HOME_COMPACT = [0.04, 0.96, 0.08, 0.62];
 const AT = { w: 0.8, h: 0.74, y: 0.47 }, AT_COMPACT = { w: 0.94, h: 0.7, y: 0.45 };
 const FLY_IN = 2.1, FLY_OUT = 1.6, FLY_ACROSS = 1.7;       // seconds
 const LEAN = { yaw: 0.05, pitch: 0.028 };              // how far the room leans with the pointer at home (radians)
+// Turning the room: drag to orbit, scroll or pinch to zoom, double-click to go back to the start. The room is
+// open on two sides only (the block of rooms closes it in behind and below), so the camera stays in front
+// of the open corner: round from one open wall to the other, and from just above the floor to overhead.
+const ORBIT = { az: [THREE.MathUtils.degToRad(3), THREE.MathUtils.degToRad(87)], el: [THREE.MathUtils.degToRad(6), THREE.MathUtils.degToRad(80)], zoom: [0.32, 1.25], speed: 2.6 };
 const PIN_EDGE = 150;                                  // a label this close to a side edge flips to the other side
 const LOOK_RADIUS = 0.09;                              // fraction of the height: the pointer this close to his head makes him look back
 const LOOK_YAW = -2.0, LOOK_TWIST = -0.42;             // head yaw and torso twist (radians) when he looks back over his right shoulder
@@ -258,6 +262,7 @@ let pointerIn = false, forceRender = true, hover = null;
 let look = 0, lookGoal = 0;
 const px = new THREE.Vector2(-1, -1), ndc = new THREE.Vector2();
 const lean = { x: 0, y: 0, gx: 0, gy: 0 };
+const orbit = { az: AZ, el: EL, zoom: 1, gaz: AZ, gel: EL, gzoom: 1, used: false };
 const _t = new THREE.Vector3();
 const raycaster = new THREE.Raycaster();
 // a camera pose: where the camera is, the point it looks at, its up vector and its lens. Poses are built
@@ -307,11 +312,19 @@ const OUTLINE = [[-2, ROOM.H, -2], [-2, ROOM.H, ROOM.L], [ROOM.L, ROOM.H, -2], [
 let homeBase = null;
 /** Home, leaning with the pointer: the base pose turned a little round the room's centre. */
 function homePose() {
-  const p = { ...homeBase, aim: homeBase.aim.clone(), up: homeBase.up.clone() };
-  p.dir = homeBase.dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), lean.x * LEAN.yaw);
-  const side = new THREE.Vector3().crossVectors(p.dir, p.up).normalize();
-  p.dir.applyAxisAngle(side, lean.y * LEAN.pitch);
+  // the orbit sets where the camera stands round the room; the lean adds a touch of life to it
+  const az = orbit.az + lean.x * LEAN.yaw, el = clamp(orbit.el - lean.y * LEAN.pitch, ORBIT.el[0], ORBIT.el[1]);
+  const p = { ...homeBase, aim: homeBase.aim.clone(), up: homeBase.up.clone(), dist: homeBase.dist * orbit.zoom };
+  p.dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   return p;
+}
+/** Is the orbit settled on where it is going? */
+const orbitSettled = () => Math.abs(orbit.az - orbit.gaz) + Math.abs(orbit.el - orbit.gel) + Math.abs(orbit.zoom - orbit.gzoom) < 1e-4;
+function setOrbit({ az = orbit.gaz, el = orbit.gel, zoom = orbit.gzoom } = {}) {
+  orbit.gaz = clamp(az, ORBIT.az[0], ORBIT.az[1]);
+  orbit.gel = clamp(el, ORBIT.el[0], ORBIT.el[1]);
+  orbit.gzoom = clamp(zoom, ORBIT.zoom[0], ORBIT.zoom[1]);
+  if (reduced || still) { orbit.az = orbit.gaz; orbit.el = orbit.gel; orbit.zoom = orbit.gzoom; applyPose(homePose()); }
 }
 
 /**
@@ -381,6 +394,37 @@ function stepFly(now) {
 }
 
 // ------------------------------------------------------------------ visits ----
+// Every flight checks its own path before it starts: the room can be turned to any angle, and a curve that
+// is clear from the start view can pass through him from another. While the path meets a surface, its
+// approach point is raised (up and away from the room), up to a limit.
+let solidsCache = null;
+function solidsList() {
+  if (solidsCache) return solidsCache;
+  solidsCache = [];
+  scene.traverse((o) => { if (o.isMesh && o.visible && o.material?.colorWrite !== false && !o.material?.stencilWrite) solidsCache.push(o); });
+  return solidsCache;
+}
+const _rc = new THREE.Raycaster();
+function pathHits(f, skip) {
+  const objs = solidsList().filter((o) => !skip.includes(o));
+  let prev = flightPose(f, 0).pos;
+  for (let i = 1; i <= 80; i++) {
+    const q = flightPose(f, i / 80).pos, d = q.clone().sub(prev), len = d.length();
+    if (len > 1e-6) { _rc.set(prev, d.normalize()); _rc.far = len; if (_rc.intersectObjects(objs, false).length) return true; }
+    prev = q;
+  }
+  return false;
+}
+/** The approach point(s) for a flight from `from` to `to`, raised until the path is clear. */
+function clearVia(from, to, via, kind, skip) {
+  let v = Array.isArray(via) ? via.map((p) => p.clone()) : via.clone();
+  for (let n = 0; n < 10; n++) {
+    if (!pathHits(flight(from, to, v, kind), skip)) return v;
+    const up = (p) => p.add(new THREE.Vector3(0, 3, 0)).addScaledVector(new THREE.Vector3(1, 0, 1).normalize(), 1.5);
+    v = Array.isArray(v) ? v.map(up) : up(v);
+  }
+  return v;
+}
 const LIFT = new THREE.Vector3(0, 11, 0);
 /** The two pull points of a flight from surface A to surface B: lifted off A, and above B. */
 const acrossVia = (A, B) => [posOf(surfacePose(A).pose).addScaledVector(A.out, 2).add(LIFT), posOf(surfacePose(B).pose).addScaledVector(B.out, 2).add(LIFT)];
@@ -404,7 +448,8 @@ function visit(section) {
   setCurrent(section);
   history.replaceState(null, '', '#' + section);
   const { pose: to, rect } = surfacePose(SURF[section]);
-  const via = from ? acrossVia(SURF[from], SURF[section]) : SURF[section].via;
+  const skip = [SURF[section].mesh, ...(from ? [SURF[from].mesh] : [])];
+  const via = clearVia(pose, to, from ? acrossVia(SURF[from], SURF[section]) : SURF[section].via, from ? 'across' : 'in', skip);
   flyTo(to, from ? FLY_ACROSS : FLY_IN, { via, kind: from ? 'across' : 'in', then: () => land(section, rect) });
 }
 function land(section, rect) {
@@ -424,7 +469,8 @@ function leave() {
   document.body.classList.remove('landed');
   setCurrent(null);
   history.replaceState(null, '', location.pathname + location.search);
-  flyTo(homePose(), FLY_OUT, { via: SURF[was].via, kind: 'out', then: () => { if (!at) document.body.classList.remove('visiting'); } });
+  const home = homePose();
+  flyTo(home, FLY_OUT, { via: clearVia(pose, home, SURF[was].via, 'out', [SURF[was].mesh]), kind: 'out', then: () => { if (!at) document.body.classList.remove('visiting'); } });
 }
 function setCurrent(section) {
   nav.querySelectorAll('[data-to]').forEach((b) => b.toggleAttribute('aria-current', b.dataset.to === (section ?? 'room')));
@@ -509,7 +555,52 @@ $('mark').addEventListener('click', (e) => { e.preventDefault(); leave(); });
 $('back').addEventListener('click', (e) => { e.stopPropagation(); leave(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') leave(); }, true);
 addEventListener('resize', measure);
+// drag to turn, pinch or scroll to zoom (at home only; a press on a pointer, a screen or the chrome is theirs)
+const drags = new Map();
+let dragMoved = 0, pinch0 = 0, zoom0 = 1, suppressClick = false;
+const ownTarget = (e) => !!e.target.closest('.chrome, .pin, .scr, .nav, .back, .hint');
+stage.addEventListener('pointerdown', (e) => {
+  if (at || fly || ownTarget(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  drags.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  stage.setPointerCapture?.(e.pointerId);
+  if (drags.size === 1) dragMoved = 0;
+  if (drags.size === 2) { const [a, b] = [...drags.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = orbit.gzoom; }
+});
+const endDrag = (e) => {
+  if (!drags.has(e.pointerId)) return;
+  drags.delete(e.pointerId);
+  if (!drags.size && dragMoved > 5) suppressClick = true;
+  if (!drags.size) stage.classList.remove('dragging');
+};
+stage.addEventListener('pointerup', endDrag);
+stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('wheel', (e) => {
+  if (at || fly) return;
+  e.preventDefault();
+  setOrbit({ zoom: orbit.gzoom * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)) });
+  noteOrbit();
+}, { passive: false });
+stage.addEventListener('dblclick', (e) => { if (at || fly || ownTarget(e)) return; setOrbit({ az: AZ, el: EL, zoom: 1 }); });
+/** The hint goes once the visitor has turned or zoomed the room. */
+function noteOrbit() { if (!orbit.used) { orbit.used = true; document.body.classList.add('turned'); } }
 stage.addEventListener('pointermove', (e) => {
+  const d = drags.get(e.pointerId);
+  if (d) {
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.x = e.clientX; d.y = e.clientY;
+    if (drags.size === 1) {
+      dragMoved += Math.abs(dx) + Math.abs(dy);
+      if (dragMoved > 5) {
+        stage.classList.add('dragging');
+        setOrbit({ az: orbit.gaz - dx / Math.min(W, 1200) * ORBIT.speed, el: orbit.gel + dy / Math.min(H, 900) * ORBIT.speed * .7 });
+        noteOrbit();
+      }
+    } else if (drags.size === 2 && pinch0) {
+      const [a, b] = [...drags.values()];
+      setOrbit({ zoom: zoom0 * pinch0 / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) });
+      dragMoved = 99; noteOrbit();
+    }
+  }
   px.set(e.clientX, e.clientY);
   pointerIn = true;
   lean.gx = clamp(e.clientX / W * 2 - 1, -1, 1); lean.gy = clamp(e.clientY / H * 2 - 1, -1, 1);
@@ -519,7 +610,8 @@ stage.addEventListener('pointermove', (e) => {
 stage.addEventListener('pointerleave', () => { pointerIn = false; lean.gx = lean.gy = 0; if (hover) { hover = null; stage.classList.remove('pointing'); forceRender = true; } });
 // a click on the room: on a surface at home, go to it; anywhere off the screen during a visit, come back out
 stage.addEventListener('click', (e) => {
-  if (e.target.closest('.chrome, .pin, .scr, .nav, .back')) return;
+  if (suppressClick) { suppressClick = false; return; }            // the end of a drag is not a click
+  if (e.target.closest('.chrome, .pin, .scr, .nav, .back, .hint')) return;
   if (at) { if (landed) leave(); return; }
   const h = pick();
   if (h) visit(h);
@@ -532,11 +624,20 @@ function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
   let dirty = forceRender || stepFly(t);
-  // at home the room leans gently toward the pointer
+  // at home the room turns to where it is dragged, and leans gently toward the pointer
   if (!at && !fly && !reduced && !still) {
+    let moved = false;
+    if (!orbitSettled()) {
+      const k = 1 - Math.pow(1 - 0.18, dt * 60);
+      orbit.az = lerp(orbit.az, orbit.gaz, k); orbit.el = lerp(orbit.el, orbit.gel, k); orbit.zoom = lerp(orbit.zoom, orbit.gzoom, k);
+      if (orbitSettled()) { orbit.az = orbit.gaz; orbit.el = orbit.gel; orbit.zoom = orbit.gzoom; }
+      moved = true;
+    }
     const k = 1 - Math.pow(1 - 0.06, dt * 60);
-    const nx = lerp(lean.x, lean.gx, k), ny = lerp(lean.y, lean.gy, k);
-    if (Math.abs(nx - lean.x) + Math.abs(ny - lean.y) > 1e-4) { lean.x = nx; lean.y = ny; applyPose(homePose()); dirty = true; }
+    const gx = drags.size ? lean.x : lean.gx, gy = drags.size ? lean.y : lean.gy;   // no lean while dragging
+    const nx = lerp(lean.x, gx, k), ny = lerp(lean.y, gy, k);
+    if (Math.abs(nx - lean.x) + Math.abs(ny - lean.y) > 1e-4) { lean.x = nx; lean.y = ny; moved = true; }
+    if (moved) { applyPose(homePose()); dirty = true; }
   }
   aimLook();
   if (figure && look !== lookGoal) {
@@ -567,6 +668,8 @@ if (import.meta.env.DEV) {
   window.__built = () => BUILT;
   window.__state = () => ({ theme, night, amb: +ambient.intensity.toFixed(4), key: +key.intensity.toFixed(4), sun: +sun.intensity.toFixed(4), lean: [lean.x, lean.y].map((v) => +v.toFixed(5)), fly: !!fly, at });
   window.__lean = (x, y) => { lean.x = lean.gx = x; lean.y = lean.gy = y; applyPose(homePose()); };
+  window.__orbit = (az, el, zoom = 1) => { orbit.az = orbit.gaz = az; orbit.el = orbit.gel = el; orbit.zoom = orbit.gzoom = zoom; applyPose(homePose()); forceRender = true; return { az, el, zoom }; };
+  window.__orbitState = () => ({ az: orbit.az, el: orbit.el, zoom: orbit.zoom, gaz: orbit.gaz, gel: orbit.gel, gzoom: orbit.gzoom, used: orbit.used, limits: ORBIT });
   window.__project = (x, y, z) => { _t.set(x, y, z).project(camera); return [(_t.x + 1) / 2 * W, (1 - _t.y) / 2 * H]; };
   window.__rooms = () => ({ boxes: block.boxes, mine: block.mine, gap: BLOCK.gap });
   window.__block = (v) => { block.group.visible = v; forceRender = true; };
@@ -596,7 +699,8 @@ if (import.meta.env.DEV) {
     // the path crosses a surface wherever the segment between two samples hits a mesh's actual faces
     const inside = [];
     const objs = solids.map((x) => x.o);
-    for (const [name, f] of [['in', flight(home, to, s.via, 'in')], ['out', flight({ ...to, pos: posOf(to) }, home, s.via, 'out')]]) {
+    const vIn = clearVia(home, to, s.via, 'in', [s.mesh]), vOut = clearVia({ ...to, pos: posOf(to) }, home, s.via, 'out', [s.mesh]);
+    for (const [name, f] of [['in', flight(home, to, vIn, 'in')], ['out', flight({ ...to, pos: posOf(to) }, home, vOut, 'out')]]) {
       let prev = flightPose(f, 0).pos;
       for (let i = 1; i <= 200; i++) {
         const p = flightPose(f, i / 200).pos, d = p.clone().sub(prev), len = d.length();

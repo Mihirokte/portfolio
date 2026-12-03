@@ -1,4 +1,4 @@
-p0 = box(16,7.8,0.5, at=(13.2,-4.3,8.25)) | bevel(all, 0.16, segs=3) | mat("carbon")
+p0 = box(16,7.8,0.42, at=(13.2,-4.3,8.29)) | bevel(vertical, 0.209, segs=5) | bevel(top_rim, .12, segs=3) | bevel(bottom_rim, .06, segs=2) | mat("carbon")
 p1 = box(15,6.8,0.4, at=(13.2,-4.3,7.8)) | bevel(all, 0.06, segs=2) | mat("black")
 p2 = box(0.7,0.7,7.2, at=(6.15,-4.3,4)) | bevel(vertical, 0.1, segs=2) | mat("black")
 p3 = loft([(0,[(5.7,-1.1),(6.6,-1.1),(6.6,-7.5),(5.7,-7.5)]),(0.55,[(5.85,-1.6),(6.45,-1.6),(6.45,-7),(5.85,-7)])], segs=8) | mat("black")

@@ -10,6 +10,17 @@ const f = (n) => (Math.abs(n) < 1e-9 ? 0 : +n.toFixed(4));
 const P = (x, y, z) => `(${f(x)},${f(-z)},${f(y)})`;                   // a room point, written for Forma
 const deg = (r) => f(THREE.MathUtils.radToDeg(r));
 
+/** Forma ops turning by a room-frame quaternion: the same turn in Forma's frame, as X then Y then Z turns. */
+export function turnOps(q) {
+  const qf = new THREE.Quaternion(q.x, -q.z, q.y, q.w);                // the room->Forma frame change is itself a rotation
+  const e = new THREE.Euler().setFromQuaternion(qf, 'ZYX');             // matrix Rz.Ry.Rx: X is applied first
+  return [`rot(${deg(e.x)},0,0)`, `rot(0,${deg(e.y)},0)`, `rot(0,0,${deg(e.z)})`].filter((o) => !/rot\(0,0,0\)/.test(o));
+}
+/** Ops that point Forma's +Z (a lathe's axis) along a room direction. */
+function aim(dirRoom) {
+  return turnOps(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirRoom));
+}
+
 /** A model under construction: parts are added in room coordinates and unioned into one solid at the end. */
 export function model(name) {
   const lines = [], parts = [];
@@ -87,6 +98,30 @@ export function model(name) {
       const s = sections.map(([y, pts]) => `(${f(y)},[${pts.map(([x, z]) => `(${f(x)},${f(-z)})`).join(',')}])`).join(',');
       return push(`loft([${s}], segs=${segs})`, mat, ops);
     },
+    /** A tapered limb from room point a (radius ra) to b (radius rb), with round ends. */
+    limb(a, b, ra, rb, mat, { segs = 20, caps = true } = {}) {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B);
+      const prof = [[0, 0], [ra, 0], [rb, L], [0, L]].map(([r, h]) => `(${f(r)},${f(h)})`).join(',');
+      push(`revolve([${prof}], segs=${segs})`, mat, [...aim(new THREE.Vector3().subVectors(B, A).normalize()), `move${P(...a)}`]);
+      if (caps) { api.ball(a, ra, mat, { segs: Math.max(10, segs - 4) }); api.ball(b, rb, mat, { segs: Math.max(10, segs - 4) }); }
+    },
+    /** An ellipsoid: radii [rx, ry, rz] along its own axes, turned by a room quaternion q, centred at c. */
+    blob(c, radii, q, mat, { segs = 12 } = {}) {
+      return push(`sphere(1, segs=${segs})`, mat, [`scale(${f(radii[0])},${f(radii[2])},${f(radii[1])})`, ...turnOps(q), `move${P(...c)}`]);
+    },
+    /**
+     * A loft that runs along the room's x: `sections` are [x, [(y, z), ...]] (profiles across, in room y and z),
+     * from low x to high x. For shapes that drape across their length, like a duvet.
+     */
+    loftX(sections, mat, { segs = 24 } = {}) {
+      // Forma lofts along its Z; Ry(90) then takes Forma (u, v, w) to (w, v, -u): u = -y, v = -z, w = x
+      const s = sections.map(([x, pts]) => `(${f(x)},[${pts.map(([y, z]) => `(${f(-y)},${f(-z)})`).join(',')}])`).join(',');
+      return push(`loft([${s}], segs=${segs})`, mat, ['rot(0,90,0)']);
+    },
+    /** A named helper solid, not part of the model (for cut / intersect): `expr` is Forma, `name` its variable. */
+    helper(name, expr) { lines.push(`${name} = ${expr}`); return name; },
+    /** Forma ops for a room-frame quaternion and a room point (for use inside raw expressions). */
+    placeOps(q, c) { return [...turnOps(q), `move${P(...c)}`].join(' | '); },
     /** Raw Forma for anything else: `expr` must end in placement; it is unioned like the rest. */
     raw(expr, mat) { return push(expr, mat, []); },
     /** Rotate the parts added inside `fn` about a room point: `axis` 'x' | 'y' | 'z', angle in radians. */

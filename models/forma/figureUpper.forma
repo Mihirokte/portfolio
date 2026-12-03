@@ -1,0 +1,5 @@
+p0 = revolve([(0,0),(0.6,0),(0.56,2.002),(0,2.002)], segs=28) | move(0,0,0) | mat("jersey")
+p1 = revolve([(0,0),(0.6,0),(0.6,0.24),(0,0.24)], segs=28) | move(0,0,1.802) | mat("maroon")
+p2 = revolve([(0,0),(0.54,0),(0.48,1.898),(0,1.898)], segs=24) | move(0,0,1.952) | mat("skin")
+p3 = sphere(0.5, segs=18) | move(0,0,3.85) | mat("skin")
+figureUpper = p0 | add(p1) | add(p2) | add(p3)

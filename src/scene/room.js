@@ -6,7 +6,7 @@
 // in the inner corner, the line light hangs above the end of the monitor desk, the guitar over the
 // monitor, the shelves and clothes rack continue along the S wall, the bed runs along the open front.
 import * as THREE from 'three';
-import { UP, mat, flat, box, cyl, rodX, rodZ, sphere, limb, loft, ring, tube, plane, hinge, instanced, glow, contact, point, emissive, themed, clamp, LIGHT } from './helpers.js';
+import { UP, mat, flat, box, rodZ, sphere, tube, plane, hinge, instanced, glow, contact, point, emissive, themed, clamp, LIGHT } from './helpers.js';
 import * as T from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -111,7 +111,7 @@ function materials(tex) {
     rubik: ['#E07A66', '#F2A65A', '#F4F1EA', '#F0D070', '#6C8BC8', '#7FB58A'].map((c) => mat(c)),
     shirt: { grey: mat('#A9A9B0'), navy: mat('#4F5D80'), red: mat('#C45B57'), hoodie: mat('#575762'), spain: mat('#F3F1EA') },
     key: mat('#2C2C33'), keyTop: mat('#3A3A42'), keyMod: mat('#4A4A52'),
-    journal: mat('#4C5A7A'), carbon: mat('#3E3E4A'), bezel: mat('#1E1E22'), bottle: mat('#6C8BC8'), bedframeHi: mat('#AA8B74'),
+    journal: mat('#4C5A7A'), upholstery: mat('#A59C92'), carbon: mat('#3E3E4A'), bezel: mat('#1E1E22'), bottle: mat('#6C8BC8'), bedframeHi: mat('#AA8B74'),
     ledStrip: themed(flat('#E9E7E2'), 'color', new THREE.Color('#E9E7E2'), new THREE.Color('#FFE6C2')),
     book: mat('#FFFFFF'),
   };
@@ -125,7 +125,7 @@ function materials(tex) {
 const MODELS = ['wallDesk', 'journalCover', 'monitorDesk', 'keyboard', 'ps5', 'dualsense', 'guitar', 'gamingChair', 'gamingChairBack',
   'laptopMacBase', 'laptopMacLid', 'laptopWorkBase', 'laptopWorkLid', 'neonSign', 'picture', 'wallShelves', 'shelfUnit', 'clothesRack',
   'shirt_grey', 'shirt_navy', 'shirt_red', 'shirt_hoodie', 'shirt_spain', 'doorLeaf', 'lightSwitch', 'redTubeMounts', 'lamp', 'lampShade',
-  'bed', 'phone', 'meshChair', 'meshChairBack', 'floorBits'];
+  'bed', 'phone', 'meshChair', 'meshChairBack', 'floorBits', 'figureTorso', 'figureBody', 'figureUpper', 'figureFore', 'figureHead'];
 const CREASE = THREE.MathUtils.degToRad(34);
 let GEO = null;
 async function loadModels() {
@@ -316,49 +316,17 @@ function gamingChairWithMihir(inner) {
   // camera sees his back and right side. `torso` and `head` are groups so he can look back. The arms are
   // solved every pose from the shoulders (which turn with the torso) to the hands, which stay on the keys.
   const torso = new THREE.Group(); torso.position.set(cx, 0, cz + .5); inner.add(torso);
-  sphere(torso, 0, 6.55, .15, 1, M.jeans, { scale: [2.0, .95, 1.45], seg: 28 });                 // hips, on the seat
-  loft(torso, [                                                                                   // the jersey: hem over the hips, waist, chest, the slope of the shoulders into the collar
-    { y: 6.45, w: 2.08, d: 1.5, z: .12 }, { y: 7.3, w: 1.98, d: 1.34, z: .06 }, { y: 8.5, w: 1.9, d: 1.26 },
-    { y: 9.8, w: 2.04, d: 1.3 }, { y: 11.0, w: 2.3, d: 1.38 }, { y: 11.9, w: 2.42, d: 1.32 },
-    { y: 12.45, w: 1.95, d: 1.1 }, { y: 12.9, w: 1.05, d: .86, z: -.04 }, { y: 13.1, w: .8, d: .74, z: -.04 },
-  ], M.jersey);
+  place(torso, 'figureTorso');                                                                    // hips, the jersey, sleeve caps, collar, neck
+  place(inner, 'figureBody');                                                                     // legs, trainers, and both hands on the keys
   const SH = [2.28, 12.05, .05];                                                                  // the shoulder joint (torso-local, mirrored in x)
-  for (const sx of [-1, 1]) {
-    sphere(torso, sx * SH[0], SH[1], SH[2], .68, M.jersey, { scale: [1, .95, .95], seg: 22 });    // deltoid under the sleeve cap
-    sphere(torso, sx * SH[0], SH[1], SH[2], .70, M.maroon, { scale: [1, .95, .95], seg: 22, thetaLength: .75, cast: false });   // the maroon trim over it
-  }
-  cyl(torso, 0, -.04, .86, 12.95, 13.25, M.maroon, { rTop: .8 });                                 // collar
-  cyl(torso, 0, -.04, .74, 12.5, 13.75, M.skin);                                                  // neck
-  // legs: thighs level to the knees under the desk edge, shins down to the trainers, jeans to the shoe
-  for (const sx of [-1, 1]) {
-    const hip = v(cx + sx * 1.0, 6.5, cz + .6), knee = v(cx + sx * 1.25, 6.3, cz - 4.4), ankle = v(cx + sx * 1.3, 1.05, cz - 4.1);
-    limb(inner, hip, knee, .9, M.jeans, { rb: .74 });
-    sphere(inner, knee.x, knee.y, knee.z, .76, M.jeans, { seg: 18 });
-    limb(inner, knee, ankle, .7, M.jeans, { rb: .5 });
-    const shoe = new THREE.Group(); shoe.position.set(ankle.x, 0, ankle.z); inner.add(shoe);      // trainer: heel behind the ankle, toe 25 cm forward
-    box(shoe, -.62, .62, -2.25, .85, .3, 1.1, M.white, { r: .34 });
-    box(shoe, -.64, .64, -2.3, .9, 0, .32, M.darkm, { r: .12, cast: false });
-    box(shoe, -.3, .3, -1.6, -.1, 1.1, 1.17, M.maroon, { sharp: true, cast: false });
-  }
-  // arms: upper arm (sleeve, cuff, skin, elbow) and forearm (to the wrist) as groups aimed by solveArms;
-  // the hands are fixed on the keyboard: palms behind its near edge, fingers on the home row, thumbs in
+  // arms: upper arm (sleeve, cuff, skin, elbow) and forearm (to the wrist) as groups aimed by solveArms
   const L1 = 3.85, L2 = 3.2, arms = [];
   for (const sx of [-1, 1]) {
     const upper = new THREE.Group(); inner.add(upper);
-    cyl(upper, 0, 0, .6, 0, L1 * .52, M.jersey, { rTop: .56 });
-    cyl(upper, 0, 0, .58, L1 * .52 - .18, L1 * .52 + .04, M.maroon, { cast: false });
-    cyl(upper, 0, 0, .55, L1 * .52, L1, M.skin, { rTop: .48 });
-    sphere(upper, 0, L1, 0, .5, M.skin, { seg: 18 });
+    place(upper, 'figureUpper');
     const fore = new THREE.Group(); inner.add(fore);
-    cyl(fore, 0, 0, .49, 0, L2, M.skin, { rTop: .4 });
-    sphere(fore, 0, L2, 0, .4, M.skin, { seg: 16 });
+    place(fore, 'figureFore');
     const wrist = v(cx + sx * 1.15, 9.4, 7.9);
-    sphere(inner, wrist.x - sx * .05, wrist.y - .12, wrist.z - .68, 1, M.skin, { scale: [.5, .2, .62], seg: 18 });   // palm: 9 x 4 x 11 cm
-    for (let i = 0; i < 4; i++) {
-      const fx = wrist.x - sx * .05 + (i - 1.5) * .25, k = v(fx, 9.26, 6.68), t = v(fx + (i - 1.5) * .02, 8.98, 6.1);
-      limb(inner, k, t, .115, M.skin, { rb: .1 });
-    }
-    limb(inner, v(wrist.x - sx * .42, 9.28, 7.4), v(wrist.x - sx * .88, 9.03, 6.95), .13, M.skin, { rb: .11 });   // thumb, toward the middle
     arms.push({ upper, fore, shoulder: v(sx * SH[0], SH[1], SH[2]), wrist, pole: v(sx * .55, -1, .25).normalize() });
   }
   const _s = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3(), _f = new THREE.Vector3();
@@ -380,60 +348,11 @@ function gamingChairWithMihir(inner) {
   solveArms();
   // head group, hinged at the top of the neck; the face is on the -z side. 20 wide x 23 tall x 21 deep.
   const head = new THREE.Group(); head.position.set(cx, 13.6, cz + .45); head.rotation.order = 'YXZ'; inner.add(head);
-  const hy = 1.08, HR = 1.12, HS = [1, 1.14, 1.05];
-  sphere(head, 0, hy, 0, HR, M.skin, { scale: HS, seg: 40 });
-  for (const sx of [-1, 1]) sphere(head, sx * 1.1, hy - .02, -.02, .32, M.skin, { seg: 14, scale: [.42, 1, .78] });    // ears
-  for (const sx of [-1, 1]) {
-    sphere(head, sx * .42, hy + .1, -1.0, .15, M.eyeWhite, { seg: 14, scale: [1, .8, .7] });
-    sphere(head, sx * .42, hy + .1, -1.1, .075, M.iris, { seg: 12 });
-    limb(head, v(sx * .18, hy + .5, -1.06), v(sx * .74, hy + .46, -.9), .07, M.hair, { rb: .05, cast: false });     // thick brow, above the frame
-    // round frames in translucent grey, a faint lens, the temple back to the ear
-    const rim = ring(head, sx * .47, hy + .09, -1.2, .33, .032, M.rim, { axis: 'z', seg: 40, cast: false }); rim.scale.set(1, .94, 1);
+  place(head, 'figureHead');                                                                      // face, beard, glasses frames, the wolf cut
+  const hy = 1.08;
+  for (const sx of [-1, 1]) {                                                                     // the glass in the frames
     const lens = new THREE.Mesh(new THREE.CircleGeometry(.31, 32), M.lens); lens.position.set(sx * .47, hy + .09, -1.2); lens.scale.set(1, .94, 1); head.add(lens);
-    limb(head, v(sx * .8, hy + .12, -1.17), v(sx * 1.12, hy + .16, -.2), .03, M.rim, { cast: false });
   }
-  rodX(head, -.15, .15, hy + .14, -1.22, .03, M.rim, { cast: false });                                                 // bridge
-  limb(head, v(0, hy + .12, -1.12), v(0, hy - .2, -1.3), .1, M.skinShade, { rb: .14, cast: false });                  // nose
-  // the beard: short and full, following the jaw; up the cheeks to the cheekbone line at the sides, below
-  // the mouth at the front; the moustache joins it at the corners
-  const FRONT = Math.PI * 1.5, BR = HR + .045;                                                                         // phi of the -z face
-  sphere(head, 0, hy, 0, BR, M.beard, { scale: HS, seg: 40, phiStart: FRONT - .78, phiLength: 1.56, thetaStart: 2.0, thetaLength: .82, cast: false });
-  for (const s of [-1, 1]) sphere(head, 0, hy, 0, BR, M.beard, { scale: HS, seg: 24, phiStart: FRONT + (s > 0 ? .62 : -1.72), phiLength: 1.1, thetaStart: 1.72, thetaLength: 1.0, cast: false });
-  for (const s of [-1, 1]) limb(head, v(0, hy - .3, -1.17), v(s * .4, hy - .42, -1.06), .09, M.beard, { rb: .07, cast: false });
-  limb(head, v(-.2, hy - .46, -1.13), v(.2, hy - .46, -1.13), .03, M.lip, { cast: false });
-  // the hair: a wolf cut. A close cap tilted to sit high on the forehead and low on the nape; the top
-  // textured with layered clumps that run from the crown out; a fringe falling over the forehead; pieces
-  // over the ears; and the shag at the back, longer layers tapering down the nape to the collar.
-  const HC = v(0, hy + .08, .08), TILT = .48, CAP = 1.72;
-  const capGeo = new THREE.SphereGeometry(HR + .09, 40, 28, 0, Math.PI * 2, 0, CAP); capGeo.rotateX(TILT);
-  const cap = new THREE.Mesh(capGeo, M.hair); cap.position.copy(HC); cap.scale.set(...HS); cap.castShadow = cap.receiveShadow = true; head.add(cap);
-  const clumps = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 7), M.hair, 120);
-  clumps.castShadow = clumps.receiveShadow = true; head.add(clumps);
-  const rnd = seeded(23), pole = v(0, Math.cos(TILT), Math.sin(TILT)), crown = v(0, .8, .6).normalize();
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qz = new THREE.Quaternion(), scl = new THREE.Vector3(), nrm = new THREE.Vector3(), flow = new THREE.Vector3(), side = new THREE.Vector3();
-  let n = 0;
-  for (let i = 0; i < 300 && n < 120; i++) {
-    const yy = 1 - (i + .5) / 300 * 2, rr = Math.sqrt(1 - yy * yy), ph = i * 2.399963;
-    const d = v(Math.cos(ph) * rr, yy, Math.sin(ph) * rr);
-    if (d.angleTo(pole) > CAP * .95) continue;
-    nrm.set(d.x / HS[0], d.y / HS[1], d.z / HS[2]).normalize();
-    flow.subVectors(d, crown); flow.addScaledVector(nrm, -flow.dot(nrm));
-    if (flow.lengthSq() < 1e-4) continue;
-    flow.normalize(); side.crossVectors(flow, nrm).normalize();
-    q.setFromRotationMatrix(m4.makeBasis(side, flow, nrm)).multiply(qz.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (rnd() - .5) * .9));
-    const p = v(d.x * HS[0], d.y * HS[1], d.z * HS[2]).multiplyScalar(HR + .1).add(HC);
-    clumps.setMatrixAt(n++, m4.compose(p, q, scl.set(.17 + rnd() * .08, .34 + rnd() * .22, .12 + rnd() * .06)));
-  }
-  clumps.count = n; clumps.instanceMatrix.needsUpdate = true;
-  const zf = (x, dy) => -1.176 * Math.sqrt(Math.max(0, 1 - (x / 1.12) ** 2 - (dy / 1.28) ** 2));                     // the face surface
-  for (const [x0, len, dx] of [[-.62, .36, -.12], [-.38, .64, -.08], [-.14, .74, -.03], [.1, .5, .06], [.34, .66, .1], [.56, .4, .15]])     // the fringe, uneven
-    limb(head, v(x0, hy + .62, zf(x0, .62) + .04), v(x0 + dx, hy + .62 - len, zf(x0 + dx, .62 - len) + .12), .11, M.hair, { rb: .07, cast: false });
-  for (const sx of [-1, 1]) for (const [dz, len] of [[-.42, .6], [-.1, .7], [.2, .55]])                                   // over the ears
-    limb(head, v(sx * 1.02, hy + .3, dz), v(sx * 1.2, hy + .3 - len, dz + .02), .13, M.hair, { rb: .08, cast: false });
-  for (const [x, len, z] of [[-.9, .9, .62], [-.62, 1.15, .82], [-.32, 1.35, .95], [0, 1.45, 1.0], [.3, 1.35, .95], [.6, 1.2, .82], [.88, .95, .62]])   // the nape, long
-    limb(head, v(x, hy - .45, z + .12), v(x * 1.05, hy - .45 - len, .88), .2, M.hair, { rb: .09 });
-  for (const [x, len, z] of [[-.78, .62, .74], [-.42, .78, .96], [0, .85, 1.04], [.42, .78, .96], [.78, .62, .74]])      // the layer over it
-    limb(head, v(x, hy - .22, z + .16), v(x * 1.05, hy - .22 - len, z + .06), .18, M.hair, { rb: .1, cast: false });
   contact(inner, cx - 2.6, cx + 2.6, cz - 2.6, cz + 2.6, .16);
   return { head, torso, solveArms, at: v(cx, 14.65, cz + .45) };
 }
