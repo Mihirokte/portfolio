@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- dev only: the sculpted head on its own, lit like a studio portrait, from three sides. Not built. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#2a2a30}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildHead } from '/src/scene/head.js';
+import { mat } from '/src/scene/helpers.js';
+import * as T from '/src/scene/textures.js';
+const q = new URLSearchParams(location.search), W = +(q.get('w') || 1500), H = +(q.get('h') || 600);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const grainN = T.grainNormal();
+const M = {
+  skin: mat('#876450', { roughness: .52, sheen: .4, sheenColor: '#f2c4a4', sheenRoughness: .5, clearcoat: .08, clearcoatRoughness: .6 }),
+  skinShade: mat('#82583F', { roughness: .48, sheen: .4, sheenColor: '#f2c4a4' }),
+  hair: mat('#1E1612', { roughness: .55, sheen: 1, sheenColor: '#7a5230', sheenRoughness: .35, normalMap: grainN, normalScale: .6 }),
+  hairBase: mat('#1a120d', { roughness: 1, side: THREE.DoubleSide, env: 0 }),
+  beard: mat('#16110F', { roughness: .7, sheen: .8, sheenColor: '#5a4030', side: THREE.DoubleSide, normalMap: grainN, normalScale: .8 }),
+  eyeWhite: mat('#EDE6DA', { roughness: .15, clearcoat: 1 }), iris: mat('#3A2A20', { roughness: .1, clearcoat: 1 }), pupil: mat('#0A0807', { roughness: .05, clearcoat: 1 }),
+  lip: mat('#8A5545', { roughness: .45 }),
+  rim: mat('#7D7F82', { roughness: .45, transmission: .5, thickness: .15, clearcoat: .2, clearcoatRoughness: .5 }),
+  lens: Object.assign(mat('#dff2ec', { roughness: .04, transparent: true, opacity: .16, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), { depthWrite: false, iridescence: .7, iridescenceIOR: 1.8, iridescenceThicknessRange: [300, 420], envMapIntensity: 1.5 }),
+};
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#2a2a30');
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .5;
+const key = new THREE.DirectionalLight('#fff1e0', 1.7); key.position.set(-2, 3, -6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0008; key.shadow.normalBias = 0.05; key.shadow.camera.left = key.shadow.camera.bottom = -6; key.shadow.camera.right = key.shadow.camera.top = 6; scene.add(key);
+const rim = new THREE.DirectionalLight('#cfe0ff', 1.2); rim.position.set(4, 2, 4); scene.add(rim);
+scene.add(new THREE.HemisphereLight('#f1ece6', '#3a3028', .6));
+const fill = new THREE.DirectionalLight('#ffe9d6', .7); fill.position.set(3, 1, -6); scene.add(fill);
+const yaws = (q.get('yaw') || '0,-35,-90').split(',').map(Number), n = yaws.length;
+const heads = await Promise.all(yaws.map(async (y, i) => { const g = new THREE.Group(); await buildHead(g, M); g.rotation.y = THREE.MathUtils.degToRad(y); g.position.x = (i - (n - 1) / 2) * 3.4; scene.add(g);
+  return g; }));
+const hide = (q.get('hide') || '').split(',').filter(Boolean);
+for (const g of heads) for (const k of hide) if (g.userData.head[k]) g.userData.head[k].visible = false;
+for (const g of heads) { const sk = g.userData.head.skin.material;
+  if (q.has('nn')) { sk.normalMap = null; sk.needsUpdate = true; }
+  if (q.has('nr')) { sk.roughnessMap = null; sk.roughness = .5; sk.needsUpdate = true; }
+  if (q.has('nm')) { sk.map = null; sk.color.set('#93603F'); sk.needsUpdate = true; }
+  if (q.has('nsh')) { sk.sheen = 0; sk.needsUpdate = true; } }
+if (q.has('ns')) r.shadowMap.enabled = false;
+const zoom = +(q.get('zoom') || 1), ty = +(q.get('ty') || 1.1);
+const cam = new THREE.PerspectiveCamera(22 / zoom, W / H, .1, 100); cam.position.set(0, ty + .2 / zoom, -11.5 * n / 3 - 2); cam.lookAt(0, ty, 0);
+r.render(scene, cam); console.log('stats', JSON.stringify(heads[0].userData.head.hair.userData)); document.body.dataset.ready = '1';
+</script></body></html>

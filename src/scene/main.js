@@ -9,11 +9,16 @@
 // back out, or straight on to the next thing.
 // Rendering is on demand: a frame is drawn only when something moved.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildRoom, PINS, ROOM, SCREENS, WALL, BUILT } from './room.js';
 import { lerp, clamp, easeInOut, themed, applyTheme, mat } from './helpers.js';
 import { initScreens, SECTIONS } from './screens.js';
 
-const PAPER = '#F3EEE4';
 // Home: the camera looks down the diagonal of the room (45 degrees round, 35.26 up: the isometric angle)
 // through a long lens from far away, so lines stay near parallel. At a surface the lens widens, so the
 // flight in reads as moving through the room, not as a zoom.
@@ -90,9 +95,9 @@ if (!GL) {
 if (GL) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;        // hard-edged: a shadow is one flat shape
-  renderer.toneMapping = THREE.NoToneMapping;          // the palette is the palette
-  renderer.setClearColor(PAPER, 0);                   // transparent: the stage's dot grid shows around the room
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;  // applied once, at the end of the frame (OutputPass)
+  renderer.toneMappingExposure = 1.0;
 }
 
 const scene = new THREE.Scene();
@@ -100,36 +105,51 @@ const camera = new THREE.PerspectiveCamera(FOV_HOME, 1, 1, 2000);
 const dirHome = new THREE.Vector3(Math.sin(AZ) * Math.cos(EL), Math.sin(EL), Math.cos(AZ) * Math.cos(EL));
 
 // ------------------------------------------------------------------ lights ----
-// (Intensities look large because three.js's Lambert term divides every light by pi.)
-// Two states of one room, drawn flat. The KEY light is the illustrator's light: it never casts a shadow,
-// it only decides which of the three tones each face gets (tops lightest, the faces toward the door wall
-// mid, the faces toward the S wall darkest). DAY: a flat ambient, the key, and the sun through the window
-// on the front wall (see WINDOW in room.js), which lays one hard window-shaped patch on the floor. NIGHT:
-// ambient and key drop to a dim blue, and the room's own sources come on as flat pools.
-const ambient = new THREE.AmbientLight('#FFF6EA', 0.95);
-themed(ambient, 'intensity', 0.95, 0.34);
-themed(ambient, 'color', new THREE.Color('#FFF6EA'), new THREE.Color('#5C6A8C'));
-scene.add(ambient);
-const key = new THREE.DirectionalLight('#FFFFFF', 2.0);
-key.position.set(-0.5, 0.85, 0.25).multiplyScalar(100).add(new THREE.Vector3(22, 0, 22));
-key.target.position.set(22, 0, 22);
-themed(key, 'intensity', 2.0, 0.46);
-themed(key, 'color', new THREE.Color('#FFFFFF'), new THREE.Color('#6E7A9A'));
-scene.add(key, key.target);
+// Two states of one room, in physical units. DAY: sky light and its bounce, an environment for reflections,
+// and the sun through the window on the front wall (see WINDOW in room.js), which lays a window-shaped
+// patch across the floor; every lamp in the room is off. NIGHT: the sky drops to a deep blue, the sun becomes
+// a thin moon, and the room's own sources (the lamp, the line light, the red tube, the sign, the screens, the
+// candle) are what you see by. applyTheme(t) moves every registered value between the two readings.
+// `ambientRig` builds the lights the room and the block share, so the block takes the walls' exact tones.
+function ambientRig(target) {
+  const sky = new THREE.HemisphereLight('#F4EEE4', '#C9BBA6', 0.72);
+  themed(sky, 'intensity', 0.72, 0.3);
+  themed(sky, 'color', new THREE.Color('#F4EEE4'), new THREE.Color('#34405E'));
+  themed(sky, 'groundColor', new THREE.Color('#C9BBA6'), new THREE.Color('#15120F'));
+  // bounce from the window side, low and soft, the way the sunlit floor throws it back
+  const fill = new THREE.DirectionalLight('#FFE6CE', 0.5);
+  fill.position.set(22 + 80, 40, 22 + 60); fill.target.position.set(22, 0, 22);
+  themed(fill, 'intensity', 0.5, 0.04);
+  target.add(sky, fill, fill.target);
+  return { sky, fill };
+}
+ambientRig(scene);
 // the sun: 25 degrees off the front wall toward the door side and 32 high, so the rays through the window
 // lay a window-shaped patch on the open floor between the two chairs; the same light is a thin moon at night
 const SUN_DIR = new THREE.Vector3(-0.358, 0.530, 0.769);
-const sun = new THREE.DirectionalLight('#FFF0DA', 2.8);
+const sun = new THREE.DirectionalLight('#FFF0DA', 6.0);
 sun.position.copy(SUN_DIR).multiplyScalar(130).add(new THREE.Vector3(22, 0, 22));
 sun.target.position.set(22, 0, 22);
 sun.castShadow = true;
-sun.shadow.mapSize.set(3072, 3072);
+sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 70, bottom: -70, near: 20, far: 320 });
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.04;
-themed(sun, 'intensity', 2.8, 0.2);
+sun.shadow.radius = 3;
+if (import.meta.env.DEV && location.search.includes('nosunshadow')) sun.castShadow = false;
+themed(sun, 'intensity', 6.0, 0.3);
 themed(sun, 'color', new THREE.Color('#FFF0DA'), new THREE.Color('#7E94C2'));
 scene.add(sun, sun.target);
+// the backdrop beyond the block, and reflections from a soft studio environment
+scene.background = new THREE.Color('#F4F1EC');
+themed(scene, 'background', new THREE.Color('#F4F1EC'), new THREE.Color('#111114'));
+if (GL) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  themed(scene, 'environmentIntensity', 0.22, 0.12);
+  themed(renderer, 'toneMappingExposure', 0.88, 1.1);
+}
 
 // ------------------------------------------------------------------ room ----
 const { pieces, figure } = GL ? await buildRoom(scene) : { pieces: {}, figure: null };
@@ -138,7 +158,7 @@ const { pieces, figure } = GL ? await buildRoom(scene) : { pieces: {}, figure: n
 // off. The rest of the block runs back, sideways and down from it: rooms of the same size (46 x 46 by 37
 // tall, wall to wall and slab to wall top), closed, so what you see of them is the outside of the block,
 // its roof and its two faces, in the same paint as my walls with the room lines drawn on it.
-// They are drawn in a second pass with only the room's ambient and key light (the light my walls get
+// They are drawn in a second pass with only the room's sky and bounce light (the light my walls get
 // wherever the sun through the window does not reach), so their faces take exactly the tones my walls
 // take. A stencil keeps them off my room at any camera angle: the room's cell box is drawn first,
 // invisibly, marking its outline on screen, and the block is drawn only outside that mark. Inside the
@@ -192,15 +212,9 @@ const block = (() => {
     g.add(core);
   }
   for (const o of g.children) o.frustumCulled = false;
-  // the room's own light, and nothing else
-  const amb = new THREE.AmbientLight(ambient.color, ambient.intensity);
-  themed(amb, 'intensity', 0.95, 0.34);
-  themed(amb, 'color', new THREE.Color('#FFF6EA'), new THREE.Color('#5C6A8C'));
-  const k = new THREE.DirectionalLight(key.color, key.intensity);
-  k.position.copy(key.position); k.target.position.copy(key.target.position);
-  themed(k, 'intensity', 2.0, 0.46);
-  themed(k, 'color', new THREE.Color('#FFFFFF'), new THREE.Color('#6E7A9A'));
-  blockScene.add(g, amb, k, k.target);
+  // the room's own sky and bounce, and the same reflections (no sun: it only enters by the window)
+  ambientRig(blockScene);
+  blockScene.add(g);
   // the mark: my room's cell (a hair larger: nothing of the block comes within a gap of it), drawn into the
   // stencil only, first, in the room's pass
   const mark = new THREE.Mesh(new THREE.BoxGeometry(P + .04, Q + .04, P + .04), new THREE.MeshBasicMaterial({
@@ -212,6 +226,46 @@ const block = (() => {
   return { group: g, mark, boxes, mine: [X0, X1, Y0, Y1, Z0, Z1] };
 })();
 if (GL) scene.add(block.mark);
+blockScene.environment = scene.environment;
+themed(blockScene, 'environmentIntensity', 0.22, 0.12);
+
+// ------------------------------------------------------------------ the frame ----
+// The room into a multisampled HDR target (with a stencil, for the block's cut-out), then the block on top in
+// the same target, then ambient occlusion (the contact darkness in corners and under things), bloom on the
+// light sources, and last the filmic tone map and colour conversion.
+const composer = GL ? (() => {
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, depthBuffer: true });
+  const c = new EffectComposer(renderer, rt);
+  c.addPass(new RenderPass(scene, camera));
+  const blockPass = new RenderPass(blockScene, camera);
+  blockPass.clear = false;
+  c.addPass(blockPass);
+  const ao = new GTAOPass(scene, camera, 1, 1);
+  ao.updateGtaoMaterial({ radius: 1.0, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 16 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+  ao.blendIntensity = 0.85;
+  // the occlusion pass draws the scene's depth and normals itself: helpers that are never seen (the stencil
+  // mark, the window's shadow-only wall), glows, see-through decals and cut-out surfaces (fur shells, hair
+  // cards, whose cut-outs its override material would ignore) are left out of it
+  const aoRender = ao.render.bind(ao);
+  ao.render = (...args) => {
+    const hidden = [];
+    scene.traverse((o) => {
+      if (!o.visible) return;
+      const m = o.material;
+      if (o.isSprite || o.userData.noPick || o.userData.noAO || (m && (m.colorWrite === false || (m.transparent && m.opacity < .6) || m.stencilWrite))) { o.visible = false; hidden.push(o); }
+    });
+    aoRender(...args);
+    for (const o of hidden) o.visible = true;
+  };
+  c.addPass(ao);
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('noao')) ao.enabled = false;
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.35, 1.0);
+  themed(bloom, 'strength', 0.12, 0.42);
+  c.addPass(bloom);
+  c.addPass(new OutputPass());
+  return c;
+})() : null;
 applyTheme(theme);
 
 // ------------------------------------------------------------------ surfaces ----
@@ -485,6 +539,8 @@ function measure() {
   if (!GL) return;
   H = Math.round(stage.getBoundingClientRect().height) || H;
   renderer.setSize(W, H, false);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(W, H);
   homeBase = fitPose(OUTLINE, compact ? HOME_COMPACT : HOME, dirHome, FOV_HOME);
   // a resize lands the camera again wherever it is meant to be
   fly = null;
@@ -652,11 +708,7 @@ function frame(t) {
   }
   if (dirty) {
     forceRender = false;
-    renderer.render(scene, camera);
-    // the block, into the same depth and stencil
-    renderer.autoClear = false;
-    renderer.render(blockScene, camera);
-    renderer.autoClear = true;
+    composer.render();
     placePins();
     if (!document.body.classList.contains('ready')) { document.body.classList.add('ready'); dismissLoader(); }
     if (pendingHash) { const s = pendingHash; pendingHash = null; setTimeout(() => visit(s), still ? 0 : 350); }
@@ -666,7 +718,7 @@ function frame(t) {
 // test hooks for the dev server only (Vite drops this block from the build)
 if (import.meta.env.DEV) {
   window.__built = () => BUILT;
-  window.__state = () => ({ theme, night, amb: +ambient.intensity.toFixed(4), key: +key.intensity.toFixed(4), sun: +sun.intensity.toFixed(4), lean: [lean.x, lean.y].map((v) => +v.toFixed(5)), fly: !!fly, at });
+  window.__state = () => ({ theme, night, sun: +sun.intensity.toFixed(4), lean: [lean.x, lean.y].map((v) => +v.toFixed(5)), fly: !!fly, at });
   window.__lean = (x, y) => { lean.x = lean.gx = x; lean.y = lean.gy = y; applyPose(homePose()); };
   window.__orbit = (az, el, zoom = 1) => { orbit.az = orbit.gaz = az; orbit.el = orbit.gel = el; orbit.zoom = orbit.gzoom = zoom; applyPose(homePose()); forceRender = true; return { az, el, zoom }; };
   window.__orbitState = () => ({ az: orbit.az, el: orbit.el, zoom: orbit.zoom, gaz: orbit.gaz, gel: orbit.gel, gzoom: orbit.gzoom, used: orbit.used, limits: ORBIT });

@@ -22,3 +22,7 @@ flies back out. Night by default, day on the switch.
 Commands: `npm run dev`, `npm run build` (to `docs/`), `npm run lint`.
 
 The prep portal (https://prep.mihirokte.info) lives in its own repo, Mihirokte/prep.
+
+## Credits
+
+- My head (`public/models/head/`, built by `src/scene/head.js`) starts from the LPS head scan by Lee Perry-Smith, © I-R Entertainment Ltd (Infinite-Realities), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), as distributed with three.js and the McGuire Computer Graphics Archive. Changed here: cropped at the neck; reshaped (wider lower face and cheeks, nose, mouth, ears, neck); textures re-toned to my skin by `models/head-textures.py`; eyes opened; hair, beard, brows and glasses added in code.

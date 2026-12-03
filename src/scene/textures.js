@@ -1,5 +1,6 @@
-// textures.js — every texture is drawn on a canvas at load: the screens and prints as they look from across the room. No image downloads, no fonts needed
-// beyond the site's own pixel faces (which are already loaded by the page).
+// textures.js — every texture is drawn on a canvas at load: the screens and prints as they look from across the
+// room, and the normal maps that give surfaces their relief. No image downloads.
+import * as THREE from 'three';
 import { canvasTex } from './helpers.js';
 
 const PX = "Inter, system-ui, sans-serif";
@@ -342,4 +343,80 @@ export function journal() {
     ctx.font = "600 30px Inter, sans-serif"; ctx.fillStyle = '#2A2A30'; ctx.fillText('Accolades', w / 2 + 40, 92);
     write(w / 2 + 40, w - 48, 122, h - 40);
   });
+}
+
+// ---------------------------------------------------------------- surface detail ----
+// Normal maps made from height fields drawn on a canvas: the small relief (stitching, weave, grain, grout)
+// that makes a surface read as a material at close range. `height(ctx, w, h)` draws white-high, black-low.
+function normalMap(w, h, height, { strength = 2, repeat = true } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, w, h);
+  height(ctx, w, h);
+  const src = ctx.getImageData(0, 0, w, h).data, out = ctx.createImageData(w, h), d = out.data;
+  const H = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = (H(x - 1, y) - H(x + 1, y)) * strength, dy = (H(x, y - 1) - H(x, y + 1)) * strength;
+    const l = Math.hypot(dx, dy, 1), o = (y * w + x) * 4;
+    d[o] = (dx / l * .5 + .5) * 255; d[o + 1] = (dy / l * .5 + .5) * 255; d[o + 2] = (1 / l * .5 + .5) * 255; d[o + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const blur = (ctx, px) => { ctx.filter = `blur(${px}px)`; ctx.drawImage(ctx.canvas, 0, 0); ctx.filter = 'none'; };
+
+/** Quilted leather: diamond tufting with stitched seams and a fine grain. */
+export function leatherNormal() {
+  return normalMap(512, 512, (ctx, w, h) => {
+    const s = 128;
+    for (let y = -s; y <= h + s; y += s) for (let x = -s; x <= w + s; x += s) for (const [ox, oy] of [[0, 0], [s / 2, s / 2]]) {
+      const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, s * .62);
+      g.addColorStop(0, '#d8d8d8'); g.addColorStop(.7, '#909090'); g.addColorStop(1, '#505050');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x + ox, y + oy, s * .62, 0, Math.PI * 2); ctx.fill();
+    }
+    blur(ctx, 3);
+    ctx.strokeStyle = '#303030'; ctx.lineWidth = 3;
+    for (let k = -h; k <= w + h; k += s) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k + h, h); ctx.stroke(); ctx.beginPath(); ctx.moveTo(k + h, 0); ctx.lineTo(k, h); ctx.stroke(); }
+    let seed = 5; const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < 9000; i++) { ctx.fillStyle = r() < .5 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.07)'; ctx.fillRect(r() * w, r() * h, 2, 2); }
+  }, { strength: 3 });
+}
+
+/** A plain weave (bedding, upholstery, the jersey's knit at a finer repeat). */
+export function weaveNormal() {
+  return normalMap(256, 256, (ctx, w) => {
+    const n = 32, c = w / n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const over = (i + j) % 2 === 0;
+      const g = over ? ctx.createLinearGradient(i * c, 0, (i + 1) * c, 0) : ctx.createLinearGradient(0, j * c, 0, (j + 1) * c);
+      g.addColorStop(0, '#606060'); g.addColorStop(.5, '#c0c0c0'); g.addColorStop(1, '#606060');
+      ctx.fillStyle = g; ctx.fillRect(i * c, j * c, c, c);
+    }
+  }, { strength: 1.5 });
+}
+
+/** Large floor tiles: a recessed grout line on two edges. */
+export function tileNormal() {
+  return normalMap(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#a0a0a0'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#303030'; ctx.fillRect(0, 0, w, 5); ctx.fillRect(0, 0, 5, h);
+    blur(ctx, 1.5);
+  }, { strength: 4 });
+}
+
+/** Wood grain running along u. */
+export function grainNormal() {
+  return normalMap(512, 256, (ctx, w, h) => {
+    let seed = 31; const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < 90; i++) {
+      ctx.strokeStyle = r() < .5 ? 'rgba(255,255,255,.25)' : 'rgba(0,0,0,.25)'; ctx.lineWidth = .8 + r() * 2.2;
+      ctx.beginPath(); const y = r() * h; ctx.moveTo(0, y);
+      for (let x = 0; x <= w; x += 24) ctx.lineTo(x, y + Math.sin(x / 70 + i) * 3 + (r() - .5) * 2);
+      ctx.stroke();
+    }
+    blur(ctx, 1);
+  }, { strength: 1.2 });
 }

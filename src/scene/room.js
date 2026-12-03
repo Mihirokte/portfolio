@@ -10,6 +10,7 @@ import { UP, mat, flat, box, rodZ, sphere, tube, plane, hinge, instanced, glow, 
 import * as T from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildHead } from './head.js';
 
 export const ROOM = { L: 44, H: 32, SLAB: 5, CENTRE: new THREE.Vector3(22, 10, 22) };
 // the walls' paint: the neighbouring rooms of the block are built from it too (see main.js)
@@ -56,64 +57,78 @@ let M = null;
 // is the flat fill of a thing; the three tones come from which way its faces point.
 function materials(tex) {
   tex.weave.repeat.set(3, 2);
+  // relief, shared: quilted leather, a plain weave (fine and coarse), wood grain
+  const leatherN = tex.leatherN, weaveN = tex.weaveN, grainN = tex.grainN;
+  const weaveFine = weaveN.clone(); weaveFine.repeat.set(8, 8); weaveFine.needsUpdate = true;
+  const weaveCoarse = weaveN.clone(); weaveCoarse.repeat.set(3, 3); weaveCoarse.needsUpdate = true;
+  const quilt = leatherN.clone(); quilt.repeat.set(2.2, 2.2); quilt.needsUpdate = true;
+  // finishes, by what things are made of: painted plaster, satin laminate, powder-coated steel, polished
+  // chrome, lacquered wood, leather, cotton, polyester knit, skin, hair, glass
+  const plaster = (c) => mat(c, { roughness: .92 });
+  const laminate = (c) => mat(c, { roughness: .38, clearcoat: .25, clearcoatRoughness: .4 });
+  const steel = (c) => mat(c, { roughness: .45, metalness: .6 });
+  const plastic = (c, r = .42) => mat(c, { roughness: r });
+  const cotton = (c, n = weaveFine) => mat(c, { roughness: .95, normalMap: n, normalScale: .35, sheen: .5, sheenColor: '#ffffff', sheenRoughness: .8 });
   return {
-    wall: mat(WALL),
-    slab: mat('#D6CCBC'),
-    slabBottom: mat('#C2B6A3'),
-    base: mat('#E3DBCD'), baseLip: mat('#F2ECE0'),
-    black: mat('#454552'),
-    deskBlack: mat('#4A4A58'),
-    darkm: mat('#6E6E7A'),
-    grey: mat('#B7B5B0'),
-    silver: mat('#CDCFD4'),
-    white: mat('#F3F0E8'),
-    cream: mat('#ECE4D3'),
-    bedframe: mat('#9E7E68'),
-    shelfWood: mat('#D6B993'),
-    sheet: mat('#F4E8E1'),
-    blanket: mat('#AEB3C1'),
-    pillow: mat('#FAF7F1'),
-    leather: mat('#6E4D47'),
-    leatherHi: mat('#846259'),
-    mesh: mat('#525262'),
-    metal: mat('#9A9CA6'),
-    chrome: mat('#C4C7CF'),
-    skin: mat('#D8B08C'),
-    skinShade: mat('#C9A07C'),
-    hair: mat('#3A2B22'),
-    beard: mat('#3E2E25', { side: THREE.DoubleSide }),
-    eyeWhite: mat('#F3EFE7'),
-    iris: mat('#3B2719'),
-    lip: mat('#9A5A58'),
-    rim: mat('#8D9096', { transparent: true, opacity: .82 }),
-    lens: mat('#E6EEF5', { transparent: true, opacity: .22, side: THREE.DoubleSide }),
-    jersey: mat('#F4F1EA'),
-    maroon: mat('#9A4652'),
-    jeans: mat('#5C6A8C'),
-    psWhite: mat('#F2F0EA'),
-    psBlack: mat('#3C3C48'),
-    maple: mat('#E0C494'),
-    fretboard: mat('#6E5240'),
-    guitar: mat('#34343F'),
-    pickguard: mat('#F0EEE8'),
-    terracotta: mat('#D29C78'),
-    green: mat('#8DB07E'),
-    frameNavy: mat('#4C5A7A'),
-    doorFrame: mat('#ECE3CF'),
-    door: mat('#F1EADB'),
-    corridorFloor: mat('#DCD1BA'),
+    wall: plaster(WALL),
+    slab: plaster('#D6CCBC'),
+    slabBottom: plaster('#C2B6A3'),
+    base: plaster('#E3DBCD'), baseLip: mat('#F2ECE0', { roughness: .5 }),
+    black: steel('#3A3A42'),
+    deskBlack: laminate('#33333B'),
+    darkm: plastic('#4A4A54'),
+    grey: plastic('#B7B5B0', .5),
+    silver: mat('#C9CCD1', { roughness: .32, metalness: .9 }),
+    white: mat('#F4F1EA', { roughness: .35, clearcoat: .3 }),
+    cream: plaster('#ECE4D3'),
+    bedframe: steel('#2A2A30'),
+    shelfWood: mat('#EEE9DF', { roughness: .55 }),
+    sheet: cotton('#E9C6C4'),
+    blanket: cotton('#EDE4D3', weaveCoarse),
+    pillow: cotton('#F6F1E8'),
+    leather: mat('#6E342E', { roughness: .62, normalMap: quilt, normalScale: .7, clearcoat: .15, clearcoatRoughness: .55, sheen: .35, sheenColor: '#d9a89a' }),
+    leatherHi: mat('#D6D4D0', { roughness: .5, clearcoat: .3 }),
+    mesh: mat('#2C2C34', { roughness: .9, normalMap: weaveCoarse, normalScale: .8 }),
+    metal: steel('#8E9098'),
+    chrome: mat('#E4E6EA', { roughness: .12, metalness: 1 }),
+    skin: mat('#876450', { roughness: .52, sheen: .4, sheenColor: '#f2c4a4', sheenRoughness: .5, clearcoat: .08, clearcoatRoughness: .6 }),
+    skinShade: mat('#82583F', { roughness: .48, sheen: .4, sheenColor: '#f2c4a4' }),
+    hair: mat('#1E1612', { roughness: .55, sheen: 1, sheenColor: '#7a5230', sheenRoughness: .35, normalMap: grainN, normalScale: .6 }),
+    beard: mat('#16110F', { roughness: .7, sheen: .8, sheenColor: '#5a4030', side: THREE.DoubleSide, normalMap: grainN, normalScale: .8 }),
+    eyeWhite: mat('#EDE6DA', { roughness: .15, clearcoat: 1 }),
+    iris: mat('#3A2A20', { roughness: .1, clearcoat: 1 }), pupil: mat('#0A0807', { roughness: .05, clearcoat: 1 }),
+    hairBase: mat('#1a120d', { roughness: 1, side: THREE.DoubleSide, env: 0 }),
+    lip: mat('#8A5545', { roughness: .45 }),
+    rim: mat('#7D7F82', { roughness: .45, transmission: .5, thickness: .15, clearcoat: .2, clearcoatRoughness: .5 }),
+    lens: Object.assign(mat('#dff2ec', { roughness: .04, transparent: true, opacity: .16, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), { depthWrite: false, iridescence: .7, iridescenceIOR: 1.8, iridescenceThicknessRange: [300, 420], envMapIntensity: 1.5 }),
+    jersey: mat('#EFE9DC', { roughness: .55, normalMap: weaveFine, normalScale: .25, sheen: .6, sheenColor: '#ffffff' }),
+    maroon: mat('#7A1F2B', { roughness: .55, sheen: .5, sheenColor: '#e2b840' }),
+    jeans: mat('#3E4E70', { roughness: .9, normalMap: weaveFine, normalScale: .6 }),
+    psWhite: mat('#F2F1EC', { roughness: .3, clearcoat: .6 }),
+    psBlack: mat('#16161B', { roughness: .35, clearcoat: .5 }),
+    maple: mat('#D8B27A', { roughness: .4, clearcoat: .6, normalMap: grainN, normalScale: .3 }),
+    fretboard: mat('#4A3222', { roughness: .6, normalMap: grainN, normalScale: .4 }),
+    guitar: mat('#0F0F13', { roughness: .12, clearcoat: 1, clearcoatRoughness: .05 }),
+    pickguard: mat('#F2F0EA', { roughness: .25, clearcoat: .6 }),
+    terracotta: mat('#B9704A', { roughness: .9 }),
+    green: mat('#5E8F4E', { roughness: .65, sheen: .4, sheenColor: '#cfe6b0' }),
+    frameNavy: mat('#2E3A5E', { roughness: .4, clearcoat: .4 }),
+    doorFrame: mat('#EFE8D8', { roughness: .45 }),
+    door: mat('#E7D9BF', { roughness: .5, normalMap: grainN, normalScale: .25 }),
+    corridorFloor: mat('#DCD1BA', { roughness: .3 }),
     // the light sources, switched off by day: fabric, frosted glass, a flame that is not there
-    shadeFabric: emissive(mat('#F6ECDB'), '#FFB45A', 1.6),
-    bulb: emissive(mat('#F4F1EA'), '#FFE2A8', 3, { opacity: .85 }),
-    candle: mat('#F4F2EC'),
-    flame: emissive(mat('#FFD27A'), '#FFB040', 3, { opacity: 0 }),
-    weave: mat('#FFFFFF', { map: tex.weave }),
-    rubik: ['#E07A66', '#F2A65A', '#F4F1EA', '#F0D070', '#6C8BC8', '#7FB58A'].map((c) => mat(c)),
-    shirt: { grey: mat('#A9A9B0'), navy: mat('#4F5D80'), red: mat('#C45B57'), hoodie: mat('#575762'), spain: mat('#F3F1EA') },
-    key: mat('#2C2C33'), keyTop: mat('#3A3A42'), keyMod: mat('#4A4A52'),
-    journal: mat('#4C5A7A'), upholstery: mat('#A59C92'), carbon: mat('#3E3E4A'), bezel: mat('#1E1E22'), bottle: mat('#6C8BC8'), bedframeHi: mat('#AA8B74'),
+    shadeFabric: emissive(mat('#F2D2A8', { roughness: .95, normalMap: weaveCoarse, normalScale: .4 }), '#FF9A3C', 2.6),
+    bulb: emissive(mat('#F4F1EA', { roughness: .3 }), '#FFE2A8', 8, { opacity: .85 }),
+    candle: mat('#F4F2EC', { roughness: .6 }),
+    flame: emissive(mat('#FFD27A', { roughness: 1 }), '#FFB040', 6, { opacity: 0 }),
+    weave: mat('#FFFFFF', { map: tex.weave, roughness: .95, normalMap: weaveCoarse, normalScale: .8 }),
+    rubik: ['#C8302F', '#F28C28', '#F2F2F2', '#F2C230', '#2D63B8', '#3DA35A'].map((c) => mat(c, { roughness: .25, clearcoat: .6 })),
+    shirt: { grey: cotton('#3A3A40'), navy: cotton('#1E2638'), red: cotton('#6E1E22'), hoodie: cotton('#26262C', weaveCoarse), spain: mat('#EFE9DC', { roughness: .55, normalMap: weaveFine, normalScale: .25, sheen: .6 }) },
+    key: plastic('#1B1B20', .5), keyTop: plastic('#24242A', .5), keyMod: plastic('#2E2E36', .5),
+    journal: mat('#2E3A5E', { roughness: .7, normalMap: weaveFine, normalScale: .3 }), upholstery: cotton('#2A2A30', weaveCoarse), carbon: laminate('#1E1E24'), bezel: plastic('#0C0C10', .3),
+    bottle: mat('#4F79B8', { roughness: .18, metalness: .7 }), bedframeHi: steel('#34343A'),
     ledStrip: themed(flat('#E9E7E2'), 'color', new THREE.Color('#E9E7E2'), new THREE.Color('#FFE6C2')),
-    book: mat('#FFFFFF'),
+    book: mat('#FFFFFF', { roughness: .6 }),
   };
 }
 
@@ -125,7 +140,7 @@ function materials(tex) {
 const MODELS = ['wallDesk', 'journalCover', 'monitorDesk', 'keyboard', 'ps5', 'dualsense', 'guitar', 'gamingChair', 'gamingChairBack',
   'laptopMacBase', 'laptopMacLid', 'laptopWorkBase', 'laptopWorkLid', 'neonSign', 'picture', 'wallShelves', 'shelfUnit', 'clothesRack',
   'shirt_grey', 'shirt_navy', 'shirt_red', 'shirt_hoodie', 'shirt_spain', 'doorLeaf', 'lightSwitch', 'redTubeMounts', 'lamp', 'lampShade',
-  'bed', 'phone', 'meshChair', 'meshChairBack', 'floorBits', 'figureTorso', 'figureBody', 'figureUpper', 'figureFore', 'figureHead'];
+  'bed', 'phone', 'meshChair', 'meshChairBack', 'floorBits', 'figureTorso', 'figureBody', 'figureUpper', 'figureFore'];
 const CREASE = THREE.MathUtils.degToRad(34);
 let GEO = null;
 async function loadModels() {
@@ -136,11 +151,31 @@ async function loadModels() {
     const parts = [];
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
-      parts.push({ geo: toCreasedNormals(o.geometry, CREASE), mat: o.material.name });
+      parts.push({ geo: boxUV(toCreasedNormals(o.geometry, CREASE)), mat: o.material.name });
     });
     return [name, parts];
   }));
   GEO = Object.fromEntries(entries);
+}
+/**
+ * Texture coordinates by box projection: each triangle takes the two axes across its facing direction, at
+ * one unit of the room per 9 units of texture (about a metre per repeat). Enough for tiling relief (weave,
+ * grain, quilting) on models that carry no UVs of their own.
+ */
+const UV_SCALE = 1 / 9;
+function boxUV(geo) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
+  for (let t = 0; t < p.count; t += 3) {
+    let ax = 0, ay = 0, az = 0;
+    for (let k = 0; k < 3; k++) { ax += Math.abs(n.getX(t + k)); ay += Math.abs(n.getY(t + k)); az += Math.abs(n.getZ(t + k)); }
+    for (let k = 0; k < 3; k++) {
+      const i = t + k, x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const [u, v] = ay >= ax && ay >= az ? [x, z] : ax >= az ? [z, y] : [x, y];
+      uv[i * 2] = u * UV_SCALE; uv[i * 2 + 1] = v * UV_SCALE;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
 }
 /** Puts a Forma model into `parent` (in the parent's frame), each part in its palette material. */
 function place(parent, name, { cast = true, receive = true, mats = {} } = {}) {
@@ -161,7 +196,8 @@ function slab(inner, [x0, x1, z0, z1], tex) {
   const sx0 = x0 === 0 ? -2 : x0, sz0 = z0 === 0 ? -2 : z0;
   const t = tex.tiles.clone();
   t.repeat.set((x1 - sx0) / TILE, (z1 - sz0) / TILE); t.offset.set(sx0 / TILE, -z1 / TILE); t.needsUpdate = true;
-  const top = mat('#FFFFFF', { map: t });
+  const n = tex.tileN.clone(); n.repeat.copy(t.repeat); n.offset.copy(t.offset); n.needsUpdate = true;
+  const top = mat('#E4DCCF', { map: t, normalMap: n, normalScale: .6, roughness: .2, clearcoat: .7, clearcoatRoughness: .06 });
   box(inner, sx0, x1, sz0, z1, -ROOM.SLAB, 0, [M.slab, M.slab, top, M.slabBottom, M.slab, M.slab], { sharp: true });
 }
 
@@ -269,10 +305,10 @@ function sLight(inner) {
     [0.50, 0.58], [0.78, 0.64], [0.84, 0.76], [0.66, 0.86], [0.40, 0.90], [0.20, 0.97], [0.08, 1.0]];
   const pts = ctrl.map(([u, w]) => v(0.8 + u * 6.0, 24.5 - w * 12.0, 0.55));
   const led = (glowColor) => {
-    const m = mat('#F4F2EE');
-    return emissive(m, glowColor, 1, { dark: '#0A0702', opacity: .8 });
+    const m = mat('#F4F2EE', { roughness: .3 });
+    return emissive(m, glowColor, 3.2, { dark: '#0A0702', opacity: .8 });
   };
-  const amber = led('#FFAE1E'), core = led('#FFE59A');
+  const amber = led('#FF9A14'), core = led('#FFC85A');
   const { curve } = tube(inner, pts, 0.17, amber, { seg: 260, radial: 12, cast: false });
   tube(inner, pts.map((p) => v(p.x + .03, p.y + .02, p.z + .1)), 0.075, core, { seg: 260, radial: 8, cast: false });
   for (const t of [0, 1]) { const p = curve.getPoint(t); sphere(inner, p.x, p.y, p.z, 0.17, amber, { cast: false, seg: 12 }); }
@@ -348,13 +384,9 @@ function gamingChairWithMihir(inner) {
   solveArms();
   // head group, hinged at the top of the neck; the face is on the -z side. 20 wide x 23 tall x 21 deep.
   const head = new THREE.Group(); head.position.set(cx, 13.6, cz + .45); head.rotation.order = 'YXZ'; inner.add(head);
-  place(head, 'figureHead');                                                                      // face, beard, glasses frames, the wolf cut
-  const hy = 1.08;
-  for (const sx of [-1, 1]) {                                                                     // the glass in the frames
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(.31, 32), M.lens); lens.position.set(sx * .47, hy + .09, -1.2); lens.scale.set(1, .94, 1); head.add(lens);
-  }
+  const ready = buildHead(head, M);                                                               // a head scan reshaped to him: face, eyes, beard, curls, glasses
   contact(inner, cx - 2.6, cx + 2.6, cz - 2.6, cz + 2.6, .16);
-  return { head, torso, solveArms, at: v(cx, 14.65, cz + .45) };
+  return { head, torso, solveArms, ready, at: v(cx, 14.65, cz + .45) };
 }
 
 // ---------------------------------------------------------------- the rack ----
@@ -417,7 +449,7 @@ function collage(inner, zc, yc, tex, seed) {
 function redTube(inner) {
   const y = 25.6, x = 0.75;                                                                               // 1.5 m red LED tube over the door
   // a milky diffuser tube by day; at night it is the red light over the door
-  const tubeMat = emissive(mat('#F4F1EC'), '#FF4A22', 2.2, { dark: '#5A2A20', opacity: .8 });
+  const tubeMat = emissive(mat('#F4F1EC', { roughness: .3 }), '#FF4A22', 6.5, { dark: '#3A0E06', opacity: .8 });
   rodZ(inner, 17.4, 34.0, x, y, .3, tubeMat, { cast: false });
   place(inner, 'redTubeMounts', { cast: false });                                                         // end caps and wall brackets
   // the tube is a line source: three points along it stand in for it
@@ -438,16 +470,14 @@ function lamp(inner) {
   const cxl = (x0 + x1) / 2, czl = (z0 + z1) / 2;
   place(inner, 'lampShade', { cast: false, receive: false });
   sphere(inner, cxl, 19.6, czl, .55, M.bulb, { cast: false, seg: 16 });
-  // the bulb: a spot down through the open bottom of the shade (this one casts shadows: the shelf frame
-  // and whatever stands near it draw on the floor and the wall), a spot up through the open top, and a
-  // dimmer all-round point for what comes through the fabric. All of it off by day.
-  const down = new THREE.SpotLight('#FFB85A', 0, 70, 1.25, .55, 2);
+  // the bulb: a spot down through the open bottom of the shade, a spot up through the open top, and a
+  // dimmer all-round point for what comes through the fabric. All of it off by day. None of them cast
+  // shadows: the down spot's shadows of the shelf frame read as stray arcs across the floor.
+  const down = new THREE.SpotLight('#FFB85A', 0, 70, 1.25, 1, 2);
   down.position.set(cxl, 19.4, czl); down.target.position.set(cxl, 0, czl);
-  down.castShadow = true; down.shadow.mapSize.set(1024, 1024); down.shadow.bias = -.003; down.shadow.normalBias = .04;
-  down.shadow.camera.near = 2; down.shadow.camera.far = 60;
   themed(down, 'intensity', 0, 420 * LIGHT);
   inner.add(down, down.target);
-  const up = new THREE.SpotLight('#FFC070', 0, 40, 1.1, .6, 2);
+  const up = new THREE.SpotLight('#FFC070', 0, 40, 1.1, 1, 2);
   up.position.set(cxl, 19.8, czl); up.target.position.set(cxl, 40, czl);
   themed(up, 'intensity', 0, 160 * LIGHT);
   inner.add(up, up.target);
@@ -548,6 +578,7 @@ export async function buildRoom(scene) {
     tiles: T.tiles(), weave: T.weave(), mac: T.macScreen(), deck: T.macDeck(), code: T.codeScreen(), dev: T.devScreen(), phone: T.phoneScreen(),
     snoopy: T.snoopyPrint(), neon: T.neonSign(), neonOff: T.neonSign(true), rug: T.rug(), ball: T.football(), corridor: T.corridor(),
     photos: Array.from({ length: 12 }, (_, i) => T.photoPrint(i)), journal: T.journal(),
+    leatherN: T.leatherNormal(), weaveN: T.weaveNormal(), grainN: T.grainNormal(), tileN: T.tileNormal(),
   };
   M = materials(tex);
   await loadModels();
@@ -596,6 +627,7 @@ export async function buildRoom(scene) {
   track('meshChair', P.bed.inner, () => meshChair(P.bed.inner));
   track('floorBits', P.bed.inner, () => floorBits(P.bed.inner));
   windowWall(P.door.inner);
+  await figure.ready;
 
   return { pieces, figure };
 }

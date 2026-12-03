@@ -7,54 +7,38 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 export const UP = new THREE.Vector3(0, 1, 0);
 
-// The look: soft, illustrated light. No gloss, no reflections, no micro-texture: each light's contribution
-// goes through one smooth ramp (three.js's toon shading with a gradient map), lifted so the side away from
-// the light never falls below 45% and rising gently to full where a surface faces it. Flat faces still get
-// one even tone each (so a box reads as three planes), and round things shade as round instead of banding.
-const RAMP = { floor: 0.45, from: 0.12, to: 0.92, steps: 64 };
-let _gradient = null;
-function gradientMap() {
-  if (_gradient) return _gradient;
-  const { floor, from, to, steps } = RAMP;
-  const data = new Uint8Array(steps);
-  for (let i = 0; i < steps; i++) {
-    const x = Math.min(1, Math.max(0, (i / (steps - 1) - from) / (to - from)));
-    data[i] = Math.round((floor + (1 - floor) * x * x * (3 - 2 * x)) * 255);
-  }
-  const t = new THREE.DataTexture(data, steps, 1, THREE.RedFormat);
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.colorSpace = THREE.NoColorSpace;
-  t.needsUpdate = true;
-  return (_gradient = t);
-}
+// The look: a lit miniature. Every surface is a physically based material (three.js's standard and physical
+// models): each says how rough it is, whether it is metal, and for a few (lacquer, leather, glass, fabric) a
+// clearcoat, a sheen or transmission. Light comes from real sources and an environment for reflections; the
+// frame goes through ambient occlusion, bloom on the bright sources, and a filmic tone map (see main.js).
 
 /**
- * Toon shading maps the whole -1..1 range of a light's angle onto the tones, so a lamp lights the back of
- * anything as well as the front (the outer ends of the walls glowed with the lamp behind them). The room's
- * lamps are point and spot lights: they light only what faces them. The key light keeps the toon ramp.
- */
-function lampsFaceOnly(shader) {
-  const face = (call) => `${call}\n\t\tdirectLight.color *= step( 0.0, dot( geometryNormal, directLight.direction ) );`;
-  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
-    .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', face('getPointLightInfo( pointLight, geometryPosition, directLight );'))
-    .replace('getSpotLightInfo( spotLight, geometryPosition, directLight );', face('getSpotLightInfo( spotLight, geometryPosition, directLight );')));
-}
-
-/**
- * Flat-shaded material. The options are the old lit-diorama ones so the room's builders need not change:
- * roughness, metalness, env, bump and clearcoat are accepted and ignored (a vector fill has none of them).
+ * A physically based material. `roughness` 0 (mirror) to 1 (chalk), `metalness` 0 or 1; `clearcoat` a lacquer
+ * layer over it; `sheen` a soft fabric rim; `transmission` for glass. Plain colours default to a matte,
+ * slightly satin finish.
  */
 export function mat(color, o = {}) {
-  const m = new THREE.MeshToonMaterial({
+  const physical = o.clearcoat || o.sheen || o.transmission || o.physical;
+  const M = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  const m = new M({
     color,
-    gradientMap: gradientMap(),
+    roughness: o.roughness ?? 0.72,
+    metalness: o.metalness ?? 0,
     map: o.map ?? null,
+    normalMap: o.normalMap ?? null,
+    roughnessMap: o.roughnessMap ?? null,
     alphaMap: o.alphaMap ?? null,
     side: o.side ?? THREE.FrontSide,
     transparent: !!o.transparent,
     opacity: o.opacity ?? 1,
+    envMapIntensity: o.env ?? 1,
   });
-  m.onBeforeCompile = lampsFaceOnly;
+  if (o.normalMap && o.normalScale) m.normalScale.set(o.normalScale, o.normalScale);
+  if (physical) {
+    if (o.clearcoat) { m.clearcoat = o.clearcoat; m.clearcoatRoughness = o.clearcoatRoughness ?? 0.2; }
+    if (o.sheen) { m.sheen = o.sheen; m.sheenRoughness = o.sheenRoughness ?? 0.6; m.sheenColor = new THREE.Color(o.sheenColor ?? '#ffffff'); }
+    if (o.transmission) { m.transmission = o.transmission; m.thickness = o.thickness ?? 0.05; m.ior = o.ior ?? 1.45; }
+  }
   if (o.emissive) {
     m.emissive = new THREE.Color(o.emissive);
     m.emissiveIntensity = o.emissiveIntensity ?? 1;
@@ -331,7 +315,7 @@ const col = (c) => new THREE.Color(c);
  * photographic render; the flat render has no tone mapping, so the same figures are scaled down here to
  * sit in range. One knob for the whole room.
  */
-export const LIGHT = 0.3;
+export const LIGHT = 1;
 
 /**
  * A point light with inverse-square falloff. Every light in the room is switched off by day (the sun does

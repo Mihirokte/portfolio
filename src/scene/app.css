@@ -245,6 +245,8 @@ html[data-theme="night"] .scr-journal { --s-bg: #F1EBDF; }
 .scr-journal .go li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--s-line); }
 .scr-journal .go li:first-child { border-top: 0; padding-top: 0; }
 .scr-journal .go button { align-self: flex-start; font-size: 18px; font-weight: 600; letter-spacing: -.015em; line-height: 28px; transition: color .2s ease; }
+.scr-journal .credit { margin-top: 24px; color: var(--s-ink2); line-height: 1.5; }
+.scr-journal .credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .scr-journal .go button:hover { color: var(--accent); }
 .scr-journal .turns { display: flex; justify-content: space-between; align-items: center; padding: 10px 40px 14px; border-top: 1px solid var(--s-line); }
 .scr-journal .turns button { font-size: 14px; font-weight: 500; padding: 6px 14px; border-radius: 999px; transition: background-color .2s ease; }
