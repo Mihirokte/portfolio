@@ -42,14 +42,14 @@ function noise3(x, y, z) {
 // (the scan is a real, slightly asymmetric face: the left eye, +x, sits 0.045 higher)
 // (the scan is a real, slightly asymmetric face; his eyes are set level, on the left one, +x)
 // The eye's centre is the middle of the closed lid, from corner to corner (the lid's highest point is nearer the nose).
-const EYE = { r: 0.225, half: 0.265, up: 0.074, lo: 0.066, tilt: 0.012,
+const EYE = { r: 0.225, half: 0.265, up: 0.058, lo: 0.066, tilt: 0.012,
   side: { 1: { x: 0.56, y: 1.765 }, [-1]: { x: 0.56, y: 1.76 } } };
 
 /** Reshape the scan toward Mihir: broader, rounder lower face; full cheeks; a wider nose with a rounder tip; a thick neck. */
 function reshape(p, n) {
   const ax = Math.abs(p.x);
   // the lower face and the jaw wider (the jaw about 93% of the cheeks, no taper to the chin)
-  p.x *= 1.03 + 0.035 * smooth(1.75, 0.9, p.y) * smooth(-1.1, -0.4, p.y) + 0.05 * Math.exp(-(((p.y - 1.1) / 0.45) ** 2)) * smooth(1.0, 0.4, Math.abs(p.z - 1.2));
+  p.x *= 0.98 + 0.02 * smooth(1.75, 0.9, p.y) * smooth(-1.1, -0.4, p.y) + 0.02 * Math.exp(-(((p.y - 1.1) / 0.45) ** 2)) * smooth(1.0, 0.4, Math.abs(p.z - 1.2));
   // the ears a little higher (top at brow level, lobe at the nose base)
   const earW = smooth(1.45, 1.65, ax) * smooth(0.6, 0.2, p.z) * smooth(0.4, 0.75, p.y) * smooth(2.2, 1.9, p.y);
   p.y += 0.2 * earW + 0.45 * (p.y - 1.3) * earW;                 // larger, the top at brow level
@@ -62,7 +62,7 @@ function reshape(p, n) {
   p.addScaledVector(n, 0.04 * g2(ax, p.y, 0.95, 0.35, 0.3, 0.35) * front);
   // the nose: broader at the wings (alar width 1.1 x the gap between the eyes), the tip rounder and a touch upturned
   const nose = Math.exp(-(((p.y - 1.0) / 0.32) ** 2)) * smooth(1.85, 2.2, p.z) * smooth(0.62, 0.15, ax);
-  p.x *= 1 + 0.05 * nose;
+  p.x *= 1 - 0.06 * nose;
   // shorter (the scan's nose is long and projecting; his bridge is low to medium)
   p.z -= 0.11 * smooth(1.95, 2.5, p.z) * Math.exp(-(((p.y - 1.15) / 0.45) ** 2)) * smooth(0.55, 0.1, ax);
   const tip = g2(p.x, p.y, 0, 1.03, 0.24, 0.18) * smooth(2.2, 2.45, p.z);
@@ -71,6 +71,8 @@ function reshape(p, n) {
   p.addScaledVector(n, 0.03 * g2(p.x, p.y, 0, 0.34, 0.3, 0.07) * front);
   p.x *= 1 + 0.16 * g2(p.x, p.y, 0, 0.45, 0.55, 0.2) * front;    // a wide mouth: 5.2 cm, about 1.45 x the nose
   p.y += 0.065 * g2(p.x, p.y, 0.45, 0.46, 0.13, 0.1) * front;
+  // a shorter chin
+  if (p.y < 0.1) p.y = 0.1 + (p.y - 0.1) * (1 - 0.1 * smooth(0.8, 1.8, p.z));
   // a short, thick neck that blends into the jaw
   const neck = smooth(-0.25, -1.15, p.y) * smooth(1.6, 0.6, p.z);
   p.x *= 1 + 0.15 * neck; p.z = 0.1 + (p.z - 0.1) * (1 + 0.12 * neck);
@@ -85,13 +87,13 @@ function beardAt(p, out) {
   const ax = Math.abs(p.x), y = p.y, z = p.z;
   // the upper cheek line: 1.5 cm above the corner of the mouth, low across the cheek, up to the sideburn
   // (a clean diagonal, leaving bare skin between it and the top of the moustache)
-  const cheekY = 0.56 + 0.2 * clamp(ax - 0.5, 0, 1.1);
+  const cheekY = 0.6 + 0.45 * clamp(ax - 0.5, 0, 1.1);
   const gap = smooth(0.58, 0.64, ax) * smooth(0.82, 0.72, ax) * smooth(0.36, 0.44, y);   // beside the moustache ends
   const cheeks = smooth(cheekY + 0.1, cheekY - 0.1, y) * (1 - 0.25 * gap);
   const sideburn = smooth(1.3, 1.44, ax) * smooth(1.85, 1.7, y) * smooth(0.48, 0.58, z) * smooth(0.85, 0.72, z);
   // the moustache: from under the nose to over the edge of the upper lip, 6 cm wide, thickest at the centre;
   // its ends turn down past the corners of the mouth
-  const mTop = 0.87 - 0.28 * (ax / 0.6) ** 2, mBot = 0.6 - 0.1 * (ax / 0.5) ** 2 - 0.2 * smooth(0.45, 0.6, ax);
+  const mTop = 0.87 - 0.28 * (ax / 0.6) ** 2, mBot = 0.53 - 0.1 * (ax / 0.5) ** 2 - 0.2 * smooth(0.45, 0.6, ax);
   const moust = smooth(0.68, 0.6, ax) * smooth(mBot - 0.02, mBot + 0.03, y) * smooth(mTop + 0.02, mTop - 0.03, y);
   // the lips stay bare (the moustache overhangs the upper one); so do the nose and nostrils
   // the lower lip a curve: lowest at the centre (0.26), rising to the corners
@@ -99,7 +101,7 @@ function beardAt(p, out) {
   const lips = smooth(lw + 0.05, lw - 0.02, ax) * smooth(lb - 0.03, lb + 0.02, y) * smooth(mBot + 0.03, mBot - 0.02, y) * (1 - moust);
   const nose = smooth(0.44, 0.32, ax) * smooth(0.88, 0.94, y);
   // the neck line 2-3 cm under the jaw, following it up toward the ear; nothing behind the jaw angle or on the ear
-  const nl = -0.88 + 1.05 * smooth(1.9, 0.45, z), neck = smooth(nl - 0.08, nl + 0.08, y);
+  const nl = -1.05 + 1.15 * smooth(1.9, 0.45, z), neck = smooth(nl - 0.08, nl + 0.08, y);
   // the back edge follows the jaw's ramus from the sideburn down to the angle of the jaw
   const zb = 0.48 + 0.22 * smooth(1.6, 0.1, y), back = smooth(zb - 0.14, zb + 0.14, z);
   const ear = smooth(1.45, 1.6, ax) * smooth(0.6, 0.72, y) * smooth(2.05, 1.95, y) * smooth(0.5, 0.35, z);
@@ -108,7 +110,7 @@ function beardAt(p, out) {
   const soul = smooth(0.25, 0.14, ax) * smooth(0.02, 0.08, y) * smooth(0.27, 0.21, y);
   const philtrum = smooth(0.06, 0.02, ax) * smooth(0.7, 0.78, y) * 0.35;
   // lengths: chin 15 mm, jaw 10 mm, cheeks 4-6 mm, sideburns 5 mm, moustache 13 mm (1 scan unit = 5 cm)
-  let len = 0.14 + 0.06 * smooth(0.15, -0.5, y) * smooth(0.7, 0.2, ax);
+  let len = 0.16 + 0.14 * smooth(0.15, -0.6, y) * smooth(0.8, 0.2, ax);
   len *= 1 - 0.35 * smooth(0.6, 1.2, ax);                                         // shorter along the jaw sides
   const stubble = smooth(0.35, 0.6, y) * smooth(0.55, 0.75, ax);                  // the cheeks: 3-6 mm stubble, 60-70%
   len *= 1 - 0.65 * stubble;
@@ -142,16 +144,16 @@ const FIELDS_GLSL = `
 float sm(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 vec3 beardField(vec3 p) {                       // (density, length fraction, coverage)
   float ax = abs(p.x), y = p.y, z = p.z;
-  float cheekY = 0.56 + 0.2 * clamp(ax - 0.5, 0.0, 1.1);
+  float cheekY = 0.6 + 0.45 * clamp(ax - 0.5, 0.0, 1.1);
   float gap = sm(0.58, 0.64, ax) * sm(0.82, 0.72, ax) * sm(0.36, 0.44, y);
   float cheeks = sm(cheekY + 0.1, cheekY - 0.1, y) * (1.0 - 0.25 * gap);
   float sideburn = sm(1.3, 1.44, ax) * sm(1.85, 1.7, y) * sm(0.48, 0.58, z) * sm(0.85, 0.72, z);
-  float mTop = 0.87 - 0.28 * pow(ax / 0.6, 2.0), mBot = 0.6 - 0.1 * pow(ax / 0.5, 2.0) - 0.2 * sm(0.45, 0.6, ax);
+  float mTop = 0.87 - 0.28 * pow(ax / 0.6, 2.0), mBot = 0.53 - 0.1 * pow(ax / 0.5, 2.0) - 0.2 * sm(0.45, 0.6, ax);
   float moust = sm(0.68, 0.6, ax) * sm(mBot - 0.02, mBot + 0.03, y) * sm(mTop + 0.02, mTop - 0.03, y);
   float lw = 0.56 - 0.14 * pow((y - 0.45) / 0.2, 2.0), lb = 0.25 + 0.17 * pow(ax / 0.52, 2.0);
   float lips = sm(lw + 0.05, lw - 0.02, ax) * sm(lb - 0.03, lb + 0.02, y) * sm(mBot + 0.03, mBot - 0.02, y) * (1.0 - moust);
   float nose = sm(0.44, 0.32, ax) * sm(0.88, 0.94, y);
-  float nl = -0.88 + 1.05 * sm(1.9, 0.45, z), neck = sm(nl - 0.08, nl + 0.08, y);
+  float nl = -1.05 + 1.15 * sm(1.9, 0.45, z), neck = sm(nl - 0.08, nl + 0.08, y);
   float zb = 0.48 + 0.22 * sm(1.6, 0.1, y), back = sm(zb - 0.14, zb + 0.14, z);
   float ear = sm(1.45, 1.6, ax) * sm(0.6, 0.72, y) * sm(2.05, 1.95, y) * sm(0.5, 0.35, z);
   float cov = clamp(max(max(cheeks * (1.0 - lips), moust), sideburn) * (1.0 - nose) * neck * back * (1.0 - ear), 0.0, 1.0);
@@ -431,7 +433,7 @@ function eyes(root, probe) {
     }
     const e = new THREE.Mesh(ball, eyeMat);
     e.position.set(s * E.x, E.y - 0.01, z);
-    e.rotation.y = -s * 0.04;                                                         // a touch converged, at the monitor
+    e.rotation.y = 0;
     e.scale.set(1.12, 1, 1);                                                          // fills the almond to its corners
     const c = new THREE.Mesh(glass, cornea); e.add(c);
     // the catchlight: the key light's reflection on the cornea, up and to one side of the pupil
@@ -489,8 +491,8 @@ function hairline(a) {
   const A = Math.abs(a);
   if (A < 0.55) return 2.32;
   if (A < 1.25) return 2.32 - 0.85 * smooth(0.55, 1.25, A);
-  if (A < 1.75) return 1.47 + 0.15 * smooth(1.25, 1.45, A);
-  if (A < 2.4) return 1.62 - 1.15 * smooth(1.75, 2.4, A);
+  if (A < 1.75) return 1.47 - 0.12 * smooth(1.25, 1.45, A);
+  if (A < 2.4) return 1.35 - 0.88 * smooth(1.75, 2.4, A);
   return 0.47;
 }
 
@@ -590,7 +592,7 @@ function hair(root, skull, M) {
   const colour = () => {
     const c = new THREE.Color('#1E1612'), t = rnd();
     if (t < 0.02) return c.set('#5e5a56');                    // a few grey strands
-    if (t < 0.16) return c.set('#4a3222').lerp(new THREE.Color('#241811'), 0.5 * rnd());   // warm brown, where the light catches
+    if (t < 0.12) return c.set('#3a2c22').lerp(new THREE.Color('#1e1712'), 0.5 * rnd());   // warm brown, where the light catches
     return c.lerp(new THREE.Color('#2e2016'), Math.pow(rnd(), 1.5) * 0.8);
   };
   const opts = (o) => ({ k: rnd() * 40, wx: (rnd() - 0.5) * 1.4, wz: (rnd() - 0.5) * 1.4, color: colour(), ...o });
@@ -605,23 +607,23 @@ function hair(root, skull, M) {
   for (let i = 0; i < 380; i++) {
     const p = seed((q) => q.y > 2.6 || rnd() < 0.4); if (!p) continue;
     const top = smooth(2.4, 3.6, p.y), len = 0.6 + 0.5 * rnd();
-    const R = (0.12 + 0.1 * rnd()) * (0.5 + 0.6 * top), pitch = top > 0.5 ? (0.35 + 0.35 * rnd()) : len * (1 + 1.2 * rnd());   // curlier on top
+    const R = (0.07 + 0.07 * rnd()) * (0.6 + 0.6 * top), pitch = len * (0.7 + 0.9 * rnd());   // loose, messy waves
     curl(p, opts({ R, period: pitch, len, lift: -0.04, r: 0.07 + 0.05 * rnd() }));
   }
   // the fringe: ringlets from the front of the top, falling forward to the brows and sweeping across from the front of the top, falling forward to the top of the glasses and sweeping
   // across (+x, his left as the photos show it), each tapering to its own tip
   const nBefore = cards.length;
-  const locks = [[-0.95, 2.5], [-0.72, 2.42], [-0.5, 2.36], [-0.28, 2.3], [-0.06, 2.24], [0.16, 2.18], [0.38, 2.14], [0.6, 2.2], [0.8, 2.3], [0.98, 2.44]];   // longer toward his left
-  for (let i = 0; i < 320; i++) {
+  const locks = [[-0.95, 2.22], [-0.72, 2.1], [-0.5, 2.16], [-0.28, 2.04], [-0.06, 2.12], [0.05, 2.06], [0.16, 2.08], [0.38, 2.14], [0.6, 2.04], [0.8, 2.12], [0.98, 2.24]];   // over the brows and the tops of the lenses   // to the top of the glasses, uneven
+  for (let i = 0; i < 400; i++) {
     const [lx, ly] = locks[i % locks.length];
     const p = seed((q, d) => Math.abs(q.a) < 0.9 && q.y > 2.7 && q.y < 3.35 && Math.abs(d.x * 2.2 - (lx - 0.35)) < 0.4); if (!p) continue;
     const k = rnd() * 40, tip = new THREE.Vector3(lx + (rnd() - 0.5) * 0.12, ly, 2.4);
     const fl = (pp, d) => {
       const f = tmp.subVectors(tip, pp); f.y = Math.min(f.y, -0.2); f.normalize();
-      f.x += 0.5 + 0.4 * (noise3(pp.x * 1.5 + k, pp.y * 1.5, pp.z) - 0.5);
+      f.x += 0.15 + 0.7 * (noise3(pp.x * 1.5 + k, pp.y * 1.5, pp.z) - 0.5);
       return f.addScaledVector(d, -f.dot(d)).normalize();
     };
-    if (i % 3 === 0) curl(p, opts({ flow: fl, len: 1.9, amp: 0.04 + 0.05 * rnd(), period: 0.7 + 0.4 * rnd(), lift: 0.06 + 0.1 * rnd(), r: 0.07 + 0.04 * rnd(), floor: ly + rnd() * 0.15 }));
+    if (i % 4 !== 0) curl(p, opts({ flow: fl, len: 1.9, amp: 0.04 + 0.05 * rnd(), period: 0.7 + 0.4 * rnd(), lift: 0.06 + 0.1 * rnd(), r: 0.07 + 0.04 * rnd(), floor: ly + rnd() * 0.15 }));
     else { const R = 0.1 + 0.08 * rnd(); curl(p, opts({ flow: fl, R, period: 0.5 + 0.5 * rnd(), len: 1.7, lift: 0.0, r: 0.07 + 0.04 * rnd(), floor: ly - 0.04 + rnd() * 0.16 })); }
   }
   parent.userData.fringe = cards.length - nBefore;
@@ -653,7 +655,7 @@ function taperTube(pts, r, radial = 6) {
 
 /** A lock of hair as a card: a ribbon along the points, `w` wide, narrowing to the tip, textured with strands. */
 function lockCard(pts, ns, sides, w, color) {
-  const n = pts.length, P = [], N = [], U = [], C = [], I = [], tip = new THREE.Color('#6a4428');
+  const n = pts.length, P = [], N = [], U = [], C = [], I = [], tip = new THREE.Color('#3e3026');
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1), half = (w / 2) * (1 - 0.92 * t ** 1.6) * (0.7 + 0.3 * smooth(0, 0.1, t));
     const c = color.clone().multiplyScalar(0.7 + 0.3 * smooth(0, 0.3, t)).lerp(tip, 0.35 * t * t);
@@ -717,7 +719,7 @@ function lensGlare() {
   g.addColorStop(0.48, 'rgba(46,139,122,0)'); g.addColorStop(1, 'rgba(46,139,122,0)');
   x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
 }
 
 /** Probes against the face: its depth (z) in front at (x, y), and its side (|x|) at (y, z), read from height
@@ -762,19 +764,19 @@ function surfaceProbe(face) {
  *  plastic, a high keyhole bridge, pads resting on the sides of the nose, thick temples running back over the
  *  ear tops. Placed against the face itself: as close as the nose and lashes allow. */
 function glasses(parent, M, probe) {
-  const LW = 1.0, LH = 0.8, RIM = 0.025, CX = 0.61, CY = 1.67, WRAP = 0.12, TILT = -0.06;
+  // round wire frames (his photo, 2026-12-04): lenses about 4.9 cm across, a thin bronze-gunmetal wire rim
+  const LW = 0.98, LH = 0.98, RIM = 0.018, CX = 0.58, CY = 1.7, WRAP = 0.1, TILT = -0.04;
   const rimGeo = {}, lensGeo = {};
   for (const s of [1, -1]) {
-    const ring = softSquare(new THREE.Shape(), LW + 2 * RIM, LH + 2 * RIM + 0.015, undefined, undefined, undefined, -s);
-    ring.holes.push(softSquare(new THREE.Path(), LW, LH, undefined, undefined, undefined, -s));
-    rimGeo[s] = new THREE.ExtrudeGeometry(ring, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 4, curveSegments: 8 });
-    rimGeo[s].translate(0, 0, -0.025);
-    lensGeo[s] = new THREE.ShapeGeometry(softSquare(new THREE.Shape(), LW + 0.01, LH + 0.01, undefined, undefined, undefined, -s));
+    const ring = softSquare(new THREE.Shape(), LW + 2 * RIM, LH + 2 * RIM + 0.015, 2, 2, 96, 0);
+    ring.holes.push(softSquare(new THREE.Path(), LW, LH, 2, 2, 96, 0));
+    rimGeo[s] = new THREE.TorusGeometry(LW / 2 + RIM / 2, 0.018, 8, 96);
+    lensGeo[s] = new THREE.ShapeGeometry(softSquare(new THREE.Shape(), LW + 0.01, LH + 0.01, 2, 2, 96, 0));
   }
   const glare = lensGlare();
   // the frame's depth: the nearest that clears the face by 3 mm everywhere on the rim (and 1 cm at the eyes)
-  const outline = { 1: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, undefined, undefined, undefined, -1).getPoints(48),
-    [-1]: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, undefined, undefined, undefined, 1).getPoints(48) };
+  const outline = { 1: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, 2, 2, 96, 0).getPoints(48),
+    [-1]: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, 2, 2, 96, 0).getPoints(48) };
   const place = (s, Z) => new THREE.Object3D().translateX(s * CX).translateY(CY).translateZ(Z);
   let Z = 2.0;
   for (; Z < 2.8; Z += 0.01) {
@@ -803,19 +805,19 @@ function glasses(parent, M, probe) {
     const local = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(lens.matrix);
     // the temple: a hinge block on the outer top corner, then the arm along the side of the head, a few mm
     // off it, over the top of the ear and down behind it
-    const hinge = local(s * (LW / 2 + RIM * 0.55), LH * 0.28, -0.05);
-    const blk = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.12), M.rim); blk.position.copy(hinge).add(new THREE.Vector3(0, 0, -0.06)); g.add(blk);
+    const hinge = local(s * (LW / 2 + RIM * 0.55), LH * 0.12, -0.02);
+    const blk = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.05, 0.08), M.rim); blk.position.copy(hinge).add(new THREE.Vector3(0, 0, -0.06)); g.add(blk);
     const path = [hinge.clone().add(new THREE.Vector3(0, 0, -0.12))];
     for (const [y, z] of [[CY + 0.32, 1.5], [CY + 0.3, 0.9], [CY + 0.28, 0.4], [1.9, 0.05], [1.66, -0.22]]) {
       path.push(new THREE.Vector3(s * (probe.x(s, y, z) + 0.06), y, z));
     }
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 48, 0.042, 10), M.rim));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 48, 0.016, 8), M.rim));
   }
   // the bridge: a keyhole arch high on the nose
-  const inL = new THREE.Vector3(-(CX - LW / 2 - RIM * 0.4), CY + 0.2, Z - 0.02), inR = inL.clone().setX(-inL.x);
+  const inL = new THREE.Vector3(-(CX - LW / 2 - RIM * 0.4), CY + 0.14, Z - 0.01), inR = inL.clone().setX(-inL.x);
   const bz = Math.max(Z + 0.02, probe.z(0, CY + 0.3) + 0.06);
-  const bridge = new THREE.CatmullRomCurve3([inL, new THREE.Vector3(-0.12, CY + 0.28, bz - 0.01), new THREE.Vector3(0, CY + 0.31, bz), new THREE.Vector3(0.12, CY + 0.28, bz - 0.01), inR]);
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(bridge, 24, 0.045, 10), M.rim));
+  const bridge = new THREE.CatmullRomCurve3([inL, new THREE.Vector3(-0.08, CY + 0.2, bz - 0.01), new THREE.Vector3(0, CY + 0.22, bz), new THREE.Vector3(0.08, CY + 0.2, bz - 0.01), inR]);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(bridge, 24, 0.018, 8), M.rim));
   return g;
 }
 

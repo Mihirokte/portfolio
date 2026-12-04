@@ -21,7 +21,7 @@ from PIL import Image, ImageFilter
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 
-SKIN = np.array([0x87, 0x64, 0x50], float) / 255   # Mihir's skin albedo, the same as the arms (room.js M.skin)
+SKIN = np.array([0x8A, 0x6B, 0x5A], float) / 255   # Mihir's skin albedo, the same as the arms (room.js M.skin)
 
 col = np.asarray(Image.open(src / 'Map-COL.jpg').convert('RGB')).astype(float) / 255
 lin = col ** 2.2                                      # work in linear light
@@ -32,7 +32,7 @@ mean = face.mean(0)
 rel = (lin / mean) ** 0.85
 # keep a little less of the scan's red/blue spread than its lightness, so his skin stays warm and even
 lum = (rel * [0.2126, 0.7152, 0.0722]).sum(-1, keepdims=True)
-rel = lum + (rel - lum) * 0.45
+rel = lum + (rel - lum) * 0.35
 skin = np.clip((SKIN ** 2.2) * rel, 0, 1) ** (1 / 2.2)
 Image.fromarray((skin * 255).round().astype(np.uint8)).save(out / 'skin.jpg', quality=92)
 
