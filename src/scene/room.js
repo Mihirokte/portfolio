@@ -97,7 +97,7 @@ function materials(tex) {
     beard: mat('#16110F', { roughness: .7, sheen: .8, sheenColor: '#5a4030', side: THREE.DoubleSide, normalMap: grainN, normalScale: .8 }),
     eyeWhite: mat('#EDE6DA', { roughness: .15, clearcoat: 1 }),
     iris: mat('#3A2A20', { roughness: .1, clearcoat: 1 }), pupil: mat('#0A0807', { roughness: .05, clearcoat: 1 }),
-    hairBase: mat('#1a120d', { roughness: 1, side: THREE.DoubleSide, env: 0 }),
+    hairBase: mat('#2a1d15', { roughness: .9, side: THREE.DoubleSide, env: .2 }),
     lip: mat('#8A5545', { roughness: .45 }),
     rim: mat('#7D7F82', { roughness: .45, transmission: .5, thickness: .15, clearcoat: .2, clearcoatRoughness: .5 }),
     lens: Object.assign(mat('#dff2ec', { roughness: .04, transparent: true, opacity: .16, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), { depthWrite: false, iridescence: .7, iridescenceIOR: 1.8, iridescenceThicknessRange: [300, 420], envMapIntensity: 1.5 }),

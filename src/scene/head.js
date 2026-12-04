@@ -55,7 +55,7 @@ function reshape(p, n) {
   p.y += 0.2 * earW + 0.45 * (p.y - 1.3) * earW;                 // larger, the top at brow level
   p.x += Math.sign(p.x) * 0.04 * earW * smooth(1.5, 1.85, ax);
   // Lee's skull is tall; his is rounder and lower on top (hidden under the hair)
-  if (p.y > 3.0) p.y = 3.0 + (p.y - 3.0) * 0.9;
+  if (p.y > 3.0) p.y = 3.0 + (p.y - 3.0) * 0.84;
   // round cheeks, the "apples" at the line of the nose base
   const front = smooth(0.9, 1.6, p.z);
   p.addScaledVector(n, 0.075 * g2(ax, p.y, 0.8, 0.95, 0.32, 0.3) * front);
@@ -500,10 +500,11 @@ function hair(root, skull, M) {
   // the volume over the skull: about 3 cm on top, 1.5-2 cm at the sides, thinning to the hairline; lumpy with clumps
   const thick = (d, y, a) => {
     const top = smooth(0.15, 0.95, d.y), backB = smooth(1.6, 2.8, Math.abs(a));
-    const th = 0.03 + 0.09 * top + 0.06 * backB;
+    const side = smooth(0.75, 0.2, d.y) * smooth(0.6, 1.4, Math.abs(a));
+    const th = (0.05 + 0.08 * top + 0.03 * backB + 0.04 * smooth(-0.2, 0.8, d.x) * top) * (1 - 0.5 * side);   // close over the ears, the volume on top   // a touch fuller on his left, where the fringe lifts
     return th * Math.pow(smooth(hairline(a) - 0.05, hairline(a) + 0.8, y), 0.7);
   };
-  const lumps = (p) => 0.12 * (noise3(p.x * 2.0, p.y * 2.0, p.z * 2.0) - 0.5) + 0.05 * (noise3(p.x * 4.6 + 9, p.y * 4.6, p.z * 4.6) - 0.5);
+  const lumps = (p) => 0.22 * (noise3(p.x * 2.6, p.y * 2.6, p.z * 2.6) - 0.5) + 0.08 * (noise3(p.x * 5.5 + 9, p.y * 5.5, p.z * 5.5) - 0.5);
   const surf = (d, lift = 0) => {                       // the hair surface along unit direction d
     const rs = skull(d), y = O.y + d.y * rs, a = Math.atan2(d.x, d.z);
     const th = thick(d, y, a);
@@ -554,15 +555,23 @@ function hair(root, skull, M) {
     while (s < o.len) {
       d.copy(p).sub(O).normalize();
       f.copy(o.flow ? o.flow(p, d) : flow(p, d, o));
-      p.addScaledVector(f, 0.03); s += 0.03;
+      const st = o.R ? 0.012 : 0.03; p.addScaledVector(f, st); s += st;
       d.copy(p).sub(O).normalize();
       const q = surf(d, o.lift);
       // the fringe stops at the top of the glasses; elsewhere a little below the hairline
-      const A = Math.abs(q.a), floorY = A < 0.95 ? o.floor ?? 2.12 : A < 1.8 ? 1.02 + 0.25 * smooth(1.2, 0.95, A) : hairline(q.a) - 0.3;
+      const A = Math.abs(q.a), floorY = A < 0.95 ? o.floor ?? 2.12 : A < 1.8 ? 1.02 + 0.25 * smooth(1.2, 0.95, A) : hairline(q.a) - 0.3 - 0.25 * noise3(q.a * 3, 1, 2);
       if (q.y < floorY) break;
       p.copy(d).multiplyScalar(q.r).add(O);
-      ph += 0.03 / o.period * 6.283;
+      ph += st / o.period * 6.283;
       up.crossVectors(f, d).normalize();
+      if (o.R) {
+        // a ringlet: a band of strands coiling round an axis that runs along the head, so it stands off
+        // the volume by up to two coil radii and breaks the outline into bumps
+        const R = o.R * (1 - 0.35 * s / o.len), c = Math.cos(ph), sn = Math.sin(ph);
+        pts.push(p.clone().addScaledVector(d, R * (0.75 + c)).addScaledVector(up, R * sn));
+        ns.push(d.clone().multiplyScalar(c).addScaledVector(up, sn)); sides.push(f.clone());
+        continue;
+      }
       pts.push(p.clone().addScaledVector(d, o.amp * (0.5 + 0.5 * Math.sin(ph))).addScaledVector(up, o.amp * Math.cos(ph)));
       // the lock lies along the head, twisting a little as it waves
       const tw = 0.6 * Math.sin(ph + 1.3);
@@ -581,30 +590,39 @@ function hair(root, skull, M) {
   const colour = () => {
     const c = new THREE.Color('#1E1612'), t = rnd();
     if (t < 0.02) return c.set('#5e5a56');                    // a few grey strands
-    if (t < 0.2) return c.set('#5A3A24').lerp(new THREE.Color('#2a1c14'), 0.5 * rnd());   // warm brown, where the light catches
-    return c.lerp(new THREE.Color('#3a2618'), Math.pow(rnd(), 1.5) * 0.8);
+    if (t < 0.16) return c.set('#4a3222').lerp(new THREE.Color('#241811'), 0.5 * rnd());   // warm brown, where the light catches
+    return c.lerp(new THREE.Color('#2e2016'), Math.pow(rnd(), 1.5) * 0.8);
   };
   const opts = (o) => ({ k: rnd() * 40, wx: (rnd() - 0.5) * 1.4, wz: (rnd() - 0.5) * 1.4, color: colour(), ...o });
   // loose 2-4 cm waves: each lock swings about 1-1.5 cm either side as it goes
-  for (let i = 0; i < 1100; i++) {
+  for (let i = 0; i < 600; i++) {
     const p = seed((q) => q.y > 2.9 || rnd() < 0.6); if (!p) continue;        // denser over the crown
     const top = smooth(2.6, 3.6, p.y);                                          // fuller on top, close at the sides
     curl(p, opts({ len: 0.6 + 0.5 * rnd(), amp: (0.05 + 0.07 * rnd()) * (0.6 + 0.4 * top), period: 0.6 + 0.35 * rnd(), lift: 0.03 * rnd() * top, r: 0.045 + 0.03 * rnd() }));
   }
-  // the fringe: four locks from the front of the top, falling forward to the top of the glasses and sweeping
+  // ringlets: loose 2-4 cm curls (coil radius 0.7-1.1 cm), clumped, each wandering its own way
+  // (big loose clumps: a coil of 1.5-2.5 cm that makes about half to one turn along its length)
+  for (let i = 0; i < 380; i++) {
+    const p = seed((q) => q.y > 2.6 || rnd() < 0.4); if (!p) continue;
+    const top = smooth(2.4, 3.6, p.y), len = 0.6 + 0.5 * rnd();
+    const R = (0.12 + 0.1 * rnd()) * (0.5 + 0.6 * top), pitch = top > 0.5 ? (0.35 + 0.35 * rnd()) : len * (1 + 1.2 * rnd());   // curlier on top
+    curl(p, opts({ R, period: pitch, len, lift: -0.04, r: 0.07 + 0.05 * rnd() }));
+  }
+  // the fringe: ringlets from the front of the top, falling forward to the brows and sweeping across from the front of the top, falling forward to the top of the glasses and sweeping
   // across (+x, his left as the photos show it), each tapering to its own tip
   const nBefore = cards.length;
-  const locks = [[-0.82, 2.4], [-0.5, 2.24], [-0.2, 2.34], [0.08, 2.2], [0.36, 2.3], [0.62, 2.22], [0.88, 2.44]];
-  for (let i = 0; i < 200; i++) {
+  const locks = [[-0.95, 2.5], [-0.72, 2.42], [-0.5, 2.36], [-0.28, 2.3], [-0.06, 2.24], [0.16, 2.18], [0.38, 2.14], [0.6, 2.2], [0.8, 2.3], [0.98, 2.44]];   // longer toward his left
+  for (let i = 0; i < 320; i++) {
     const [lx, ly] = locks[i % locks.length];
-    const p = seed((q, d) => Math.abs(q.a) < 0.9 && q.y > 2.7 && q.y < 3.35 && Math.abs(d.x * 2.2 - (lx - 0.35)) < 0.3); if (!p) continue;
+    const p = seed((q, d) => Math.abs(q.a) < 0.9 && q.y > 2.7 && q.y < 3.35 && Math.abs(d.x * 2.2 - (lx - 0.35)) < 0.4); if (!p) continue;
     const k = rnd() * 40, tip = new THREE.Vector3(lx + (rnd() - 0.5) * 0.12, ly, 2.4);
     const fl = (pp, d) => {
       const f = tmp.subVectors(tip, pp); f.y = Math.min(f.y, -0.2); f.normalize();
-      f.x += 0.25 + 0.3 * (noise3(pp.x * 1.5 + k, pp.y * 1.5, pp.z) - 0.5);
+      f.x += 0.5 + 0.4 * (noise3(pp.x * 1.5 + k, pp.y * 1.5, pp.z) - 0.5);
       return f.addScaledVector(d, -f.dot(d)).normalize();
     };
-    curl(p, opts({ flow: fl, len: 1.9, amp: 0.04 + 0.05 * rnd(), period: 0.7 + 0.4 * rnd(), lift: 0.06 + 0.1 * rnd(), r: 0.07 + 0.04 * rnd(), floor: ly + rnd() * 0.15 }));
+    if (i % 3 === 0) curl(p, opts({ flow: fl, len: 1.9, amp: 0.04 + 0.05 * rnd(), period: 0.7 + 0.4 * rnd(), lift: 0.06 + 0.1 * rnd(), r: 0.07 + 0.04 * rnd(), floor: ly + rnd() * 0.15 }));
+    else { const R = 0.1 + 0.08 * rnd(); curl(p, opts({ flow: fl, R, period: 0.5 + 0.5 * rnd(), len: 1.7, lift: 0.0, r: 0.07 + 0.04 * rnd(), floor: ly - 0.04 + rnd() * 0.16 })); }
   }
   parent.userData.fringe = cards.length - nBefore;
   // flyaways on the crown
@@ -635,10 +653,10 @@ function taperTube(pts, r, radial = 6) {
 
 /** A lock of hair as a card: a ribbon along the points, `w` wide, narrowing to the tip, textured with strands. */
 function lockCard(pts, ns, sides, w, color) {
-  const n = pts.length, P = [], N = [], U = [], C = [], I = [], tip = new THREE.Color('#3a2618');
+  const n = pts.length, P = [], N = [], U = [], C = [], I = [], tip = new THREE.Color('#6a4428');
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1), half = (w / 2) * (1 - 0.92 * t ** 1.6) * (0.7 + 0.3 * smooth(0, 0.1, t));
-    const c = color.clone().lerp(tip, 0.25 * t * t);
+    const c = color.clone().multiplyScalar(0.7 + 0.3 * smooth(0, 0.3, t)).lerp(tip, 0.35 * t * t);
     for (const e of [-1, 1]) {
       const q = pts[i].clone().addScaledVector(sides[i], e * half);
       P.push(q.x, q.y, q.z); N.push(ns[i].x, ns[i].y, ns[i].z); U.push((e + 1) / 2, t); C.push(c.r, c.g, c.b);
