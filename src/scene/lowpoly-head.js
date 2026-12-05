@@ -28,21 +28,21 @@ function zone(o) {
     }
     // the moustache: two sloping wings from under the nose over the upper lip, a small notch at the centre
     // of its lower edge, the ends narrowing into connectors that run down past the corners to the beard
-    const mTop = 0.87 - 0.32 * (ax / 0.7) ** 2, mBot = 0.5 - 0.08 * (ax / 0.5) ** 2 + 0.08 * smooth(0.1, 0.03, ax);
+    const mTop = 0.87 - 0.32 * (ax / 0.7) ** 2, mBot = 0.53 - 0.08 * (ax / 0.5) ** 2 + 0.11 * smooth(0.11, 0.03, ax);
     if (ax < 0.7 && y < mTop && y > mBot && y < 0.9) return 'beard';
-    if (ax > 0.53 && ax < 0.67 && y > 0.1 && y < 0.6) return 'beard';
+    if (ax > 0.47 && ax < 0.66 && y > 0.1 && y < 0.6) return 'beard';
     // the lower lip, bare, a shallow bow on its top edge
-    const lb = 0.29 + 0.14 * (ax / 0.53) ** 2;
-    if (ax < 0.53 && y <= mBot && y > lb) return 'lip';
+    const lb = 0.24 + 0.16 * (ax / 0.5) ** 2;
+    if (ax < 0.47 && y <= mBot && y > lb) return 'lip';
     // the soul patch: wide under the lip, narrowing to the chin beard; bare skin either side of it
     const sp = 0.23 - 0.1 * clamp((lb - y) / 0.25, 0, 1);
-    if (ax < sp && y > lb - 0.25 && y <= lb) return 'beard';
-    if (ax < 0.56 && y > lb - 0.25 && y <= lb) return 'skin';
+    if (ax < sp && y > lb - 0.3 && y <= lb - 0.03) return 'beard';
+    if (ax < 0.4 && y > lb - 0.26 && y <= lb) return 'skin';
   }
   // the cheek line: level along the jaw, a little above the mouth, rising gently toward the ear
   const cheek = 0.42 + 0.42 * clamp((ax - 0.6) / 0.9, 0, 1) ** 1.5;
   if (y > cheek) return 'skin';
-  return beardAt(o, {}).cov > 0.3 ? 'beard' : 'skin';
+  return beardAt(o, {}).cov > 0.22 ? 'beard' : 'skin';
 }
 
 // ------------------------------------------------------------------ the face ----
@@ -91,7 +91,7 @@ function lowPolyFace(src) {
       // peach on the planes that catch the light (forehead, cheeks, nose), muted brown in the eye sockets
       const ax = Math.abs(o.x), lit = Math.max(smooth(2.25, 2.6, o.y), smooth(0.45, 0.75, ax) * smooth(1.6, 1.2, ax) * smooth(0.7, 0.95, o.y) * smooth(1.5, 1.3, o.y), smooth(0.25, 0.1, ax) * smooth(0.85, 1.1, o.y) * smooth(1.7, 1.4, o.y));
       const socket = smooth(0.15, 0.3, ax) * smooth(0.95, 0.8, ax) * smooth(1.5, 1.6, o.y) * smooth(2.05, 1.92, o.y) * smooth(1.55, 1.7, o.z);
-      c.lerp(PEACH, 0.6 * lit).lerp(SHADE, 0.5 * socket);
+      c.lerp(PEACH, 0.6 * lit).lerp(SHADE, 0.15 * socket);
     }
     c.multiplyScalar((zn === 'beard' ? 0.85 : 0.94) + (zn === 'beard' ? 0.35 : 0.12) * rnd());   // each facet a slightly different tone
     for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (t + k) * 3);
@@ -272,7 +272,7 @@ export async function buildHead(group, M) {
   eyeGroup.traverse((m) => {
     if (!m.material) return;
     if (m.material.transparent) m.visible = false;
-    else if (m.material.isMeshPhysicalMaterial && m.material.map) { m.material.map = flatEye; m.material.roughness = 0.85; m.material.envMapIntensity = 0.3; m.material.needsUpdate = true; }
+    else if (m.material.isMeshPhysicalMaterial && m.material.map) { m.material.map = flatEye; m.material.emissiveMap = flatEye; m.material.emissive.set('#7a6a5c'); m.material.emissiveIntensity = 0.22; m.material.roughness = 0.85; m.material.envMapIntensity = 0.3; m.material.needsUpdate = true; }
   });
   const hairGroup = lowPolyHair(scan, indexed);
   const frames = glasses(scan, M, probe);

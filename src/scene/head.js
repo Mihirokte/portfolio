@@ -865,7 +865,7 @@ function glasses(parent, M, probe) {
       const o = place(s, Z); o.rotation.set(TILT, s * WRAP, 0); o.updateMatrix();
       for (const q of outline[s]) {
         const p = new THREE.Vector3(q.x, q.y, -0.045).applyMatrix4(o.matrix);
-        if (p.z < probe.z(p.x, p.y) + 0.025) { ok = false; break; }
+        if (p.z < probe.z(p.x, p.y) + 0.015) { ok = false; break; }
       }
       const eye = new THREE.Vector3(0, 0.1, -0.045).applyMatrix4(o.matrix);
       if (eye.z < probe.z(eye.x, eye.y) + 0.1) ok = false;
