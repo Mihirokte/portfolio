@@ -42,7 +42,7 @@ function noise3(x, y, z) {
 // (the scan is a real, slightly asymmetric face: the left eye, +x, sits 0.045 higher)
 // (the scan is a real, slightly asymmetric face; his eyes are set level, on the left one, +x)
 // The eye's centre is the middle of the closed lid, from corner to corner (the lid's highest point is nearer the nose).
-const EYE = { r: 0.225, half: 0.265, up: 0.058, lo: 0.066, tilt: 0.012,
+const EYE = { r: 0.225, half: 0.265, up: 0.05, lo: 0.066, tilt: 0.012,
   side: { 1: { x: 0.56, y: 1.765 }, [-1]: { x: 0.56, y: 1.76 } } };
 
 /** Reshape the scan toward Mihir: broader, rounder lower face; full cheeks; a wider nose with a rounder tip; a thick neck. */
@@ -94,28 +94,29 @@ function beardAt(p, out) {
   // the moustache: from under the nose to over the edge of the upper lip, 6 cm wide, thickest at the centre;
   // its ends turn down past the corners of the mouth
   const mTop = 0.87 - 0.28 * (ax / 0.6) ** 2, mBot = 0.53 - 0.1 * (ax / 0.5) ** 2 - 0.2 * smooth(0.45, 0.6, ax);
-  const moust = smooth(0.68, 0.6, ax) * smooth(mBot - 0.02, mBot + 0.03, y) * smooth(mTop + 0.02, mTop - 0.03, y);
+  const moust = smooth(0.68, 0.6, ax) * smooth(mBot - 0.02, mBot + 0.03, y) * smooth(mTop + 0.05, mTop - 0.05, y);
   // the lips stay bare (the moustache overhangs the upper one); so do the nose and nostrils
   // the lower lip a curve: lowest at the centre (0.26), rising to the corners
   const lw = 0.56 - 0.14 * ((y - 0.45) / 0.2) ** 2, lb = 0.25 + 0.17 * (ax / 0.52) ** 2;
-  const lips = smooth(lw + 0.05, lw - 0.02, ax) * smooth(lb - 0.03, lb + 0.02, y) * smooth(mBot + 0.03, mBot - 0.02, y) * (1 - moust);
+  const lips = smooth(lw + 0.06, lw - 0.01, ax) * smooth(lb - 0.05, lb + 0.01, y) * smooth(mBot + 0.04, mBot - 0.01, y) * (1 - 0.6 * moust);
   const nose = smooth(0.44, 0.32, ax) * smooth(0.88, 0.94, y);
   // the neck line 2-3 cm under the jaw, following it up toward the ear; nothing behind the jaw angle or on the ear
   const nl = -1.05 + 1.15 * smooth(1.9, 0.45, z), neck = smooth(nl - 0.08, nl + 0.08, y);
   // the back edge follows the jaw's ramus from the sideburn down to the angle of the jaw
   const zb = 0.48 + 0.22 * smooth(1.6, 0.1, y), back = smooth(zb - 0.14, zb + 0.14, z);
   const ear = smooth(1.45, 1.6, ax) * smooth(0.6, 0.72, y) * smooth(2.05, 1.95, y) * smooth(0.5, 0.35, z);
-  const cov = clamp(Math.max(cheeks * (1 - lips), moust, sideburn) * (1 - nose) * neck * back * (1 - ear), 0, 1);
+  const cov = clamp(Math.max(cheeks, moust, sideburn) * (1 - lips) * (1 - nose) * neck * back * (1 - ear), 0, 1);
   // the sparse patch under the lower lip (about 2 cm wide, half density); the slight gap at the philtrum
   const soul = smooth(0.25, 0.14, ax) * smooth(0.02, 0.08, y) * smooth(0.27, 0.21, y);
   const philtrum = smooth(0.06, 0.02, ax) * smooth(0.7, 0.78, y) * 0.35;
   // lengths: chin 15 mm, jaw 10 mm, cheeks 4-6 mm, sideburns 5 mm, moustache 13 mm (1 scan unit = 5 cm)
-  let len = 0.16 + 0.14 * smooth(0.15, -0.6, y) * smooth(0.8, 0.2, ax);
+  let len = 0.08 + 0.05 * smooth(0.1, -0.6, y) * smooth(0.8, 0.2, ax);
   len *= 1 - 0.35 * smooth(0.6, 1.2, ax);                                         // shorter along the jaw sides
   const stubble = smooth(0.35, 0.6, y) * smooth(0.55, 0.75, ax);                  // the cheeks: 3-6 mm stubble, 60-70%
   len *= 1 - 0.65 * stubble;
-  if (moust > 0.3) len = 0.22 + 0.1 * smooth(0.6, 0.1, ax);
+  if (moust > 0.3) len = 0.1 + 0.05 * smooth(0.6, 0.1, ax);
   out.cov = cov * (1 - 0.6 * soul);
+  len *= 1 - 0.85 * soul;                                          // the soul patch: short and sparse
   out.den = cov > 0.03 ? 0.98 * (1 - 0.65 * soul) * (1 - philtrum) * (1 - 0.32 * stubble) * smooth(0.03, 0.3, cov) : 0;
   out.fade = smooth(0.0, 0.85, cov) * (1 - 0.5 * soul);
   out.len = len; out.droop = moust > 0.3 ? 0.9 : 0.35 + 0.35 * smooth(0.2, -0.4, y);
@@ -149,14 +150,14 @@ vec3 beardField(vec3 p) {                       // (density, length fraction, co
   float cheeks = sm(cheekY + 0.1, cheekY - 0.1, y) * (1.0 - 0.25 * gap);
   float sideburn = sm(1.3, 1.44, ax) * sm(1.85, 1.7, y) * sm(0.48, 0.58, z) * sm(0.85, 0.72, z);
   float mTop = 0.87 - 0.28 * pow(ax / 0.6, 2.0), mBot = 0.53 - 0.1 * pow(ax / 0.5, 2.0) - 0.2 * sm(0.45, 0.6, ax);
-  float moust = sm(0.68, 0.6, ax) * sm(mBot - 0.02, mBot + 0.03, y) * sm(mTop + 0.02, mTop - 0.03, y);
+  float moust = sm(0.68, 0.6, ax) * sm(mBot - 0.02, mBot + 0.03, y) * sm(mTop + 0.05, mTop - 0.05, y);
   float lw = 0.56 - 0.14 * pow((y - 0.45) / 0.2, 2.0), lb = 0.25 + 0.17 * pow(ax / 0.52, 2.0);
-  float lips = sm(lw + 0.05, lw - 0.02, ax) * sm(lb - 0.03, lb + 0.02, y) * sm(mBot + 0.03, mBot - 0.02, y) * (1.0 - moust);
+  float lips = sm(lw + 0.06, lw - 0.01, ax) * sm(lb - 0.05, lb + 0.01, y) * sm(mBot + 0.04, mBot - 0.01, y) * (1.0 - 0.6 * moust);
   float nose = sm(0.44, 0.32, ax) * sm(0.88, 0.94, y);
   float nl = -1.05 + 1.15 * sm(1.9, 0.45, z), neck = sm(nl - 0.08, nl + 0.08, y);
   float zb = 0.48 + 0.22 * sm(1.6, 0.1, y), back = sm(zb - 0.14, zb + 0.14, z);
   float ear = sm(1.45, 1.6, ax) * sm(0.6, 0.72, y) * sm(2.05, 1.95, y) * sm(0.5, 0.35, z);
-  float cov = clamp(max(max(cheeks * (1.0 - lips), moust), sideburn) * (1.0 - nose) * neck * back * (1.0 - ear), 0.0, 1.0);
+  float cov = clamp(max(max(cheeks, moust), sideburn) * (1.0 - lips) * (1.0 - nose) * neck * back * (1.0 - ear), 0.0, 1.0);
   float soul = sm(0.25, 0.14, ax) * sm(0.02, 0.08, y) * sm(0.27, 0.21, y);
   float phil = sm(0.06, 0.02, ax) * sm(0.7, 0.78, y) * 0.35;
   float stubble = sm(0.35, 0.6, y) * sm(0.55, 0.75, ax);
@@ -171,6 +172,85 @@ vec3 browField(vec3 p) {
   float cov = sm(hw + 0.03, hw - 0.015, abs(p.y - yc)) * sm(-0.2, 0.1, t) * sm(1.12, 0.8, t);
   return vec3(0.8 * sm(0.03, 0.4, cov), 0.35 + 0.65 * cov, cov);
 }`;
+
+/** A trimmed beard or brow as one smooth volume: the face's own surface pushed out by the hair's length,
+ *  tapering to nothing at the edges (so the line fades into stubble instead of stopping), shaded with fine
+ *  strands that run down and forward. No cut-outs: it reads as dense groomed hair, not as dots. */
+function hairVolume(face, field, smoothPasses = 6) {
+  const pos = face.attributes.position, nor = face.attributes.normal, orig = face.attributes.aOrig, idx = face.index.array;
+  const n = pos.count, h = new Float32Array(n), cov = new Float32Array(n), o = new THREE.Vector3(), f = {};
+  for (let i = 0; i < n; i++) { o.fromBufferAttribute(orig, i); field(o, f); cov[i] = f.cov ?? f.den; h[i] = f.len * smooth(0.0, 0.7, cov[i]); }
+  // smooth the heights over the mesh so the volume is soft and groomed
+  const nb = Array.from({ length: n }, () => new Set());
+  for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) { nb[idx[t + k]].add(idx[t + (k + 1) % 3]); nb[idx[t + k]].add(idx[t + (k + 2) % 3]); }
+  // the scan has duplicate vertices at UV seams: share heights between them
+  const key = (i) => `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`, twin = new Map();
+  for (let i = 0; i < n; i++) { const k = key(i); if (twin.has(k)) { nb[i].add(twin.get(k)); nb[twin.get(k)].add(i); } else twin.set(k, i); }
+  let H = h;
+  for (let pass = 0; pass < smoothPasses; pass++) {
+    const G = H.slice();
+    for (let i = 0; i < n; i++) { let sum = H[i], c = 1; for (const j of nb[i]) { sum += H[j]; c++; } G[i] = sum / c; }
+    H = G;
+  }
+  const tris = [];
+  for (let t = 0; t < idx.length; t += 3) if (Math.max(H[idx[t]], H[idx[t + 1]], H[idx[t + 2]]) > 0.004) tris.push(idx[t], idx[t + 1], idx[t + 2]);
+  const used = [...new Set(tris)], remap = new Map(used.map((v, i) => [v, i]));
+  const P = new Float32Array(used.length * 3), A = new Float32Array(used.length * 2), Q = new Float32Array(used.length * 3), p = new THREE.Vector3(), q = new THREE.Vector3();
+  used.forEach((v, i) => {
+    p.fromBufferAttribute(pos, v); q.fromBufferAttribute(nor, v); o.fromBufferAttribute(orig, v);
+    p.addScaledVector(q, H[v] + 0.006);
+    P.set([p.x, p.y, p.z], i * 3); Q.set([o.x, o.y, o.z], i * 3);
+    A.set([smooth(0.0, 0.05, H[v]), H[v]], i * 2);            // edge fade, thickness
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('aOrig', new THREE.BufferAttribute(Q, 3));
+  g.setAttribute('aHair', new THREE.BufferAttribute(A, 2));
+  g.setIndex(tris.map((v) => remap.get(v)));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Fine hair strands on a volume: streaks along the hair's flow (down, and out from the chin), darker in
+ *  the grooves between clumps, the edge dissolving into separate short hairs over the skin. */
+function hairVolumeMaterial(base, hi, name, scale = 1, alongX = false) {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.62, sheen: 0.6, sheenColor: new THREE.Color('#3a2c24'), sheenRoughness: 0.5,
+    specularIntensity: 0.25, transparent: true, depthWrite: true, envMapIntensity: 0.3 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uBase = { value: new THREE.Color(base) }; sh.uniforms.uHi = { value: new THREE.Color(hi) }; sh.uniforms.uScale = { value: scale };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOrig;\nattribute vec2 aHair;\nvarying vec3 vO;\nvarying vec2 vH;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = aOrig; vH = aHair;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 uBase, uHi; uniform float uScale; varying vec3 vO; varying vec2 vH;
+float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+// strand space: across the flow (x, plus the curve round the jaw) and along it (y, stretched)
+#ifdef ALONG_X
+vec2 sp = vec2(vO.y, vO.x) * uScale;
+#else
+float ang = 0.35 * atan(vO.x, 1.6 - vO.y) + 0.5 * vO.x;        // a gentle fan, mostly straight down
+vec2 sp = vec2(ang * 0.9, length(vec2(vO.x, vO.y - 0.95))) * uScale;
+#endif
+float across = sp.x * 140.0 + 3.0 * vn(sp * vec2(6.0, 2.0));
+float strand = vn(vec2(across, sp.y * 9.0));                     // individual hairs
+float clump = vn(vec2(sp.x * 22.0, sp.y * 4.0));                  // clumps and the grooves between them
+float tone = 0.55 + 0.45 * strand * (0.6 + 0.4 * clump);
+vec3 c = mix(uBase, uHi, pow(strand, 3.0) * 0.8) * tone;
+diffuseColor.rgb = c;
+// the edge: separate short hairs over the skin, fewer toward the outside
+float edge = vH.x;
+float hairs = vn(vec2(across * 1.6, sp.y * 30.0));
+diffuseColor.a = clamp(smoothstep(0.0, 1.0, edge * 1.6 - 0.3 + 0.6 * hairs) , 0.0, 1.0);
+if (diffuseColor.a < 0.04) discard;`);
+  };
+  if (alongX) m.defines = { ALONG_X: '' };
+  m.customProgramCacheKey = () => `hairvol-${name}`;
+  return m;
+}
 
 /** A material for fur shells: each fragment belongs to one strand (a cell of the root surface); a strand is
  *  there if its hash is under the local density, and reaches its own length. Darker at the roots. */
@@ -381,8 +461,8 @@ function eyeTexture() {
   // rows run from the front pole (top) to the back; the iris is 30 degrees from the pole, the pupil 12
   const g = x.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#0b0807'); g.addColorStop(0.048, '#0b0807'); g.addColorStop(0.058, '#2a1c14');
-  g.addColorStop(0.092, '#3a2618'); g.addColorStop(0.118, '#2a1c13'); g.addColorStop(0.128, '#140e0a');
-  g.addColorStop(0.14, '#b5a898'); g.addColorStop(0.3, '#c2b4a4'); g.addColorStop(0.55, '#b8a694'); g.addColorStop(1, '#b88a7c');
+  g.addColorStop(0.08, '#24170f'); g.addColorStop(0.1, '#1b120c'); g.addColorStop(0.11, '#0d0907');
+  g.addColorStop(0.12, '#9c8e80'); g.addColorStop(0.3, '#aa9b8b'); g.addColorStop(0.55, '#9e8c7b'); g.addColorStop(1, '#b88a7c');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   // the iris's radial fibres
   const r = rng(7);
@@ -403,7 +483,7 @@ function eyeTexture() {
 function eyes(root, probe) {
   const parent = new THREE.Group(); root.add(parent);
   // the lid margins: a dark lash line along each upper lid, a fine one along the lower, on the face's surface
-  const lash = new THREE.MeshStandardMaterial({ color: '#0a0706', roughness: 0.7 });
+  const lash = new THREE.MeshStandardMaterial({ color: '#0e0a08', roughness: 0.8 });
   const lowLash = new THREE.MeshStandardMaterial({ color: '#3a241c', roughness: 0.7 });
   for (const s of [1, -1]) {
     const E = EYE.side[s], up = [], lo = [];
@@ -414,7 +494,7 @@ function eyes(root, probe) {
       up.push(new THREE.Vector3(x, yu, probe.z(x, yu) + 0.004 + 0.02 * k));
       lo.push(new THREE.Vector3(x, yl, probe.z(x, yl) + 0.002));
     }
-    const r = (t) => 0.003 + 0.009 * Math.sin(Math.PI * Math.min(1, t * 1.15));
+    const r = (t) => 0.002 + 0.006 * Math.sin(Math.PI * Math.min(1, t * 1.15));
     parent.add(new THREE.Mesh(taperTube(up, r, 6), lash), new THREE.Mesh(taperTube(lo, (t) => 0.3 * r(t), 5), lowLash));
   }
   const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.35 });
@@ -437,7 +517,7 @@ function eyes(root, probe) {
     e.scale.set(1.12, 1, 1);                                                          // fills the almond to its corners
     const c = new THREE.Mesh(glass, cornea); e.add(c);
     // the catchlight: the key light's reflection on the cornea, up and to one side of the pupil
-    const glint = new THREE.Mesh(new THREE.CircleGeometry(0.016, 12), new THREE.MeshBasicMaterial({ color: '#fff8ee', transparent: true, opacity: 0.85, toneMapped: false }));
+    const glint = new THREE.Mesh(new THREE.CircleGeometry(0.006, 12), new THREE.MeshBasicMaterial({ color: '#fff8ee', transparent: true, opacity: 0.4, toneMapped: false }));
     glint.position.set(-0.045 / 1.12, 0.05, EYE.r * 1.02); e.add(glint);
     const k = new THREE.Mesh(back, socket);                                           // the corners of the eye: caruncle and lid lining
     k.position.set(s * E.x, E.y - 0.01, z + 0.04); k.scale.set(0.2, 0.07, 0.1);
@@ -770,7 +850,7 @@ function glasses(parent, M, probe) {
   for (const s of [1, -1]) {
     const ring = softSquare(new THREE.Shape(), LW + 2 * RIM, LH + 2 * RIM + 0.015, 2, 2, 96, 0);
     ring.holes.push(softSquare(new THREE.Path(), LW, LH, 2, 2, 96, 0));
-    rimGeo[s] = new THREE.TorusGeometry(LW / 2 + RIM / 2, 0.018, 8, 96);
+    rimGeo[s] = new THREE.TorusGeometry(LW / 2 + RIM / 2, 0.012, 8, 96);
     lensGeo[s] = new THREE.ShapeGeometry(softSquare(new THREE.Shape(), LW + 0.01, LH + 0.01, 2, 2, 96, 0));
   }
   const glare = lensGlare();
@@ -852,10 +932,10 @@ export async function buildHead(group, M) {
   mark('face');
   const probe = surfaceProbe(face);
   const eyeGroup = eyes(scan, probe);
-  const beard = new THREE.Mesh(furShells(face, beardAt, 20), furMaterial('#0c0908', '#1c1512', '#4e4a46', 0.012, 'beard', 'beard'));
-  beard.receiveShadow = true; beard.userData.noAO = true; scan.add(beard);
-  const brows = new THREE.Mesh(furShells(face, browAt, 12), furMaterial('#080605', '#241a13', '#6e6a66', 0.009, 'brows', 'brows'));
-  brows.receiveShadow = true; brows.userData.noAO = true; scan.add(brows);
+  const beard = new THREE.Mesh(hairVolume(face, beardAt, 8), hairVolumeMaterial('#1f1813', '#5a4a3f', 'beard'));
+  beard.castShadow = true; beard.receiveShadow = true; beard.userData.noAO = true; beard.renderOrder = 1; scan.add(beard);
+  const brows = new THREE.Mesh(hairVolume(face, browAt, 3), hairVolumeMaterial('#140f0c', '#3a2d24', 'brows', 0.8, true));
+  brows.receiveShadow = true; brows.userData.noAO = true; brows.renderOrder = 1; scan.add(brows);
   mark('fur');
   const hairGroup = hair(scan, skullField(face), M);
   mark('hair');
