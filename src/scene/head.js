@@ -461,8 +461,8 @@ function eyeTexture() {
   // rows run from the front pole (top) to the back; the iris is 30 degrees from the pole, the pupil 12
   const g = x.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#0b0807'); g.addColorStop(0.048, '#0b0807'); g.addColorStop(0.058, '#2a1c14');
-  g.addColorStop(0.08, '#24170f'); g.addColorStop(0.1, '#1b120c'); g.addColorStop(0.11, '#0d0907');
-  g.addColorStop(0.12, '#9c8e80'); g.addColorStop(0.3, '#aa9b8b'); g.addColorStop(0.55, '#9e8c7b'); g.addColorStop(1, '#b88a7c');
+  g.addColorStop(0.1, '#1a120d'); g.addColorStop(0.14, '#150e0a'); g.addColorStop(0.155, '#0d0907');
+  g.addColorStop(0.165, '#c9bcac'); g.addColorStop(0.3, '#aa9b8b'); g.addColorStop(0.55, '#9e8c7b'); g.addColorStop(1, '#b88a7c');
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   // the iris's radial fibres
   const r = rng(7);
@@ -843,20 +843,20 @@ function surfaceProbe(face) {
 /** Large soft-square "panto" frames (lens about 5.3 x 4.3 cm, wider than tall), matte translucent smoky grey
  *  plastic, a high keyhole bridge, pads resting on the sides of the nose, thick temples running back over the
  *  ear tops. Placed against the face itself: as close as the nose and lashes allow. */
+// round wire frames (his photo, 2026-12-04): lenses about 4.9 cm across, a thin wire rim. `E` rounds the
+// lens (2 = a circle, higher = squarer); the low-poly head sets its own.
+const GLASSES = { LW: 0.98, LH: 0.98, CX: 0.58, CY: 1.7, E: 2, wire: 0.012 };
 function glasses(parent, M, probe) {
-  // round wire frames (his photo, 2026-12-04): lenses about 4.9 cm across, a thin bronze-gunmetal wire rim
-  const LW = 0.98, LH = 0.98, RIM = 0.018, CX = 0.58, CY = 1.7, WRAP = 0.1, TILT = -0.04;
+  const { LW, LH, CX, CY, E, wire } = GLASSES, RIM = 0.018, WRAP = 0.1, TILT = -0.04;
   const rimGeo = {}, lensGeo = {};
   for (const s of [1, -1]) {
-    const ring = softSquare(new THREE.Shape(), LW + 2 * RIM, LH + 2 * RIM + 0.015, 2, 2, 96, 0);
-    ring.holes.push(softSquare(new THREE.Path(), LW, LH, 2, 2, 96, 0));
-    rimGeo[s] = new THREE.TorusGeometry(LW / 2 + RIM / 2, 0.012, 8, 96);
-    lensGeo[s] = new THREE.ShapeGeometry(softSquare(new THREE.Shape(), LW + 0.01, LH + 0.01, 2, 2, 96, 0));
+    const loop = softSquare(new THREE.Path(), LW + RIM, LH + RIM, E, E, 96, 0).getPoints(96).map((q) => new THREE.Vector3(q.x, q.y, 0));
+    rimGeo[s] = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(loop, true), 128, wire, 8, true);
+    lensGeo[s] = new THREE.ShapeGeometry(softSquare(new THREE.Shape(), LW + 0.01, LH + 0.01, E, E, 96, 0));
   }
   const glare = lensGlare();
   // the frame's depth: the nearest that clears the face by 3 mm everywhere on the rim (and 1 cm at the eyes)
-  const outline = { 1: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, 2, 2, 96, 0).getPoints(48),
-    [-1]: softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, 2, 2, 96, 0).getPoints(48) };
+  const ol = softSquare(new THREE.Path(), LW + 2 * RIM, LH + 2 * RIM, E, E, 96, 0).getPoints(48), outline = { 1: ol, [-1]: ol };
   const place = (s, Z) => new THREE.Object3D().translateX(s * CX).translateY(CY).translateZ(Z);
   let Z = 2.0;
   for (; Z < 2.8; Z += 0.01) {
@@ -945,3 +945,6 @@ export async function buildHead(group, M) {
   group.userData.head = { skin, beard, brows, eyes: eyeGroup, hair: hairGroup, glasses: frames };
   return group;
 }
+
+// the parts the low-poly head (lowpoly-head.js) builds on
+export { GLASSES, rng, noise3, smooth, clamp, eyes, O, skullField, hairline, surfaceProbe, glasses, loadAssets, beardAt, reshape, EYE, S, CHIN, CUT };

@@ -10,7 +10,7 @@ import { UP, mat, flat, box, rodZ, sphere, tube, plane, hinge, instanced, glow, 
 import * as T from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildHead } from './head.js';
+import { buildHead } from './lowpoly-head.js';
 
 export const ROOM = { L: 44, H: 32, SLAB: 5, CENTRE: new THREE.Vector3(22, 10, 22) };
 // the walls' paint: the neighbouring rooms of the block are built from it too (see main.js)
@@ -99,10 +99,10 @@ function materials(tex) {
     iris: mat('#3A2A20', { roughness: .1, clearcoat: 1 }), pupil: mat('#0A0807', { roughness: .05, clearcoat: 1 }),
     hairBase: mat('#2a1d15', { roughness: .9, side: THREE.DoubleSide, env: .2 }),
     lip: mat('#8A5545', { roughness: .45 }),
-    rim: mat('#8a7258', { metalness: .95, roughness: .3 }),
+    rim: mat('#6f6e62', { metalness: .3, roughness: .6 }),
     lens: Object.assign(mat('#dff2ec', { roughness: .04, transparent: true, opacity: .16, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), { depthWrite: false, iridescence: .25, iridescenceIOR: 1.8, iridescenceThicknessRange: [300, 420], envMapIntensity: 1.5 }),
-    jersey: mat('#EFE9DC', { roughness: .55, normalMap: weaveFine, normalScale: .25, sheen: .6, sheenColor: '#ffffff' }),
-    maroon: mat('#7A1F2B', { roughness: .55, sheen: .5, sheenColor: '#e2b840' }),
+    jersey: mat('#1f1d1c', { roughness: .55, normalMap: weaveFine, normalScale: .25, sheen: .6, sheenColor: '#ffffff' }),
+    maroon: mat('#262321', { roughness: .7 }),
     jeans: mat('#3E4E70', { roughness: .9, normalMap: weaveFine, normalScale: .6 }),
     psWhite: mat('#F2F1EC', { roughness: .3, clearcoat: .6 }),
     psBlack: mat('#16161B', { roughness: .35, clearcoat: .5 }),
