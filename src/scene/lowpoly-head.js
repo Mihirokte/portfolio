@@ -11,7 +11,9 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 import { GLASSES, rng, noise3, smooth, clamp, eyes, O, skullField, hairline, surfaceProbe, glasses, loadAssets, beardAt, reshape, EYE, S, CHIN, CUT } from './head.js';
 
-const KEEP_VERTS = 760;                                // the simplified head: about 1,450 broad facets
+const DEV_Q = import.meta.env.DEV ? new URLSearchParams(location.search) : new URLSearchParams();
+const KEEP_VERTS = +(DEV_Q.get('verts') || 1500);      // the simplified head: about 2,900 facets (picked by a gpt-5.6-sol review)
+const SMOOTH = DEV_Q.has('smooth');                     // dev: smooth shading instead of flat facets
 
 // ------------------------------------------------------------------ what each facet is ----
 const SKIN = new THREE.Color('#b9835f'), BEARD = new THREE.Color('#1d1b1c'), LIP = new THREE.Color('#9a5f48'), BROW = new THREE.Color('#2a221d'), PEACH = new THREE.Color('#d6a07a'), SHADE = new THREE.Color('#8e5f45');
@@ -103,7 +105,7 @@ function lowPolyFace(src) {
 
 /** Flat facets in their own colours; the eye openings cut out as almonds with a dark lash line above. */
 function faceMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.78, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH, roughness: 0.78, metalness: 0 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uEye = { value: new THREE.Vector4(EYE.side[1].x, EYE.side[1].y, EYE.side[-1].x, EYE.side[-1].y) };
     sh.uniforms.uShape = { value: new THREE.Vector4(EYE.half, EYE.tilt, EYE.up, EYE.lo) };
@@ -132,7 +134,7 @@ if (vScan.z > 1.5) {
 }
 
 // ------------------------------------------------------------------ the hair ----
-const HAIR = ['#3a332e', '#463d36', '#2f2925', '#5a5048', '#4a4039'].map((h) => new THREE.Color(h));
+const HAIR = ['#3a332e', '#2f2925', '#4a4039', '#5a5048'].map((h) => new THREE.Color(h));
 
 /** A lock: a three-sided blade along `pts`, `w` wide at the root, tapering to a point. */
 function lockBlade(pts, outs, w, color, out) {
@@ -207,21 +209,25 @@ function lowPolyHair(root, faceGeo) {
     f.x += 0.8 * (noise3(p.x * 0.8 + k, p.y * 0.8, p.z * 0.8) - 0.5); f.z += 0.8 * (noise3(p.x * 0.8, p.y * 0.8 + k, p.z * 0.8) - 0.5);
     return f;
   };
-  const M = 95;
+  const M = 60;
   for (let i = 0; i < M; i++) {
     // a Fibonacci sphere: evenly spread roots
     const yy = 1 - (i + 0.5) / M * 1.2, rr = Math.sqrt(Math.max(0, 1 - yy * yy)), th = i * 2.39996;
     const d = new THREE.Vector3(Math.cos(th) * rr, yy, Math.sin(th) * rr).normalize(), q = at(d);
     const front = Math.abs(q.a) < 0.95;
     if (q.y < hairline(q.a) + (front ? 0.45 : 0.1)) continue;
-    const color = HAIR[Math.floor(rnd() * HAIR.length)];
-    lock(d, { flow: awayFromCrown(rnd() * 30), len: 0.8 + 0.4 * rnd(), w: 0.5 + 0.2 * rnd(), arc: 0.1 + 0.12 * rnd(), flick: 0.15 + 0.2 * rnd(),
-      floor: front ? 2.45 : Math.abs(q.a) < 2.1 ? 2.15 : hairline(q.a) + 0.1, color });
+    // a clump: two or three broad locks from neighbouring roots, sharing a flow, each its own length
+    const k = rnd() * 30, n = 2 + Math.floor(rnd() * 2), arc = 0.1 + 0.14 * rnd(), flick = 0.15 + 0.25 * rnd();
+    for (let j = 0; j < n; j++) {
+      const dj = d.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.12)).normalize();
+      lock(dj, { flow: awayFromCrown(k), len: 0.6 + 0.6 * rnd(), w: 0.62 + 0.28 * rnd(), arc: arc * (0.8 + 0.4 * rnd()), flick,
+        floor: front ? 2.45 : Math.abs(q.a) < 2.1 ? 2.15 : hairline(q.a) + 0.1, color: HAIR[Math.floor(rnd() * HAIR.length)] });
+    }
   }
   // the fringe: heavy locks from the front of the top, falling forward over the forehead to just above the
   // glasses, sweeping across; one long lock curling down over the middle
-  for (let i = 0; i < 5; i++) {
-    const x = -0.8 + 1.6 * (i / 4) + 0.05 * (rnd() - 0.5);
+  for (let i = 0; i < 6; i++) {
+    const x = -0.85 + 1.7 * (i / 5) + 0.05 * (rnd() - 0.5);
     const d = new THREE.Vector3(x * 0.55, 0.66, 0.6).normalize();
     const sweep = 0.45 + 0.25 * rnd(), k = rnd() * 20;
     lock(d, { flow: (p) => new THREE.Vector3(sweep + 0.3 * (noise3(p.x + k, p.y, p.z) - 0.5), -0.8, 0.5), len: 1.05 + 0.25 * rnd(), w: 0.68 + 0.08 * rnd(),
@@ -231,7 +237,7 @@ function lowPolyHair(root, faceGeo) {
   for (const [x, c] of [[-0.25, 1], [0.2, 3]]) {
     lock(new THREE.Vector3(x, 0.72, 0.69).normalize(), { flow: () => new THREE.Vector3(0.35, -1, 0.35), len: 1.45, w: 0.36, arc: 0.07, flick: 0.22, floor: 2.18, color: HAIR[c] });
   }
-  lock(new THREE.Vector3(0.62, 0.66, 0.42).normalize(), { flow: () => new THREE.Vector3(1, -0.4, 0.2), len: 1.3, w: 0.55, arc: 0.1, flick: 0.35, floor: 2.0, color: HAIR[4] });
+  lock(new THREE.Vector3(0.62, 0.66, 0.42).normalize(), { flow: () => new THREE.Vector3(1, -0.4, 0.2), len: 1.3, w: 0.55, arc: 0.1, flick: 0.35, floor: 2.0, color: HAIR[3] });
 
   const geo = mergeGeometries(out.list);
   geo.computeVertexNormals();
