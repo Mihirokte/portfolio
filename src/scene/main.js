@@ -26,7 +26,21 @@ const AZ = THREE.MathUtils.degToRad(45), EL = Math.atan(1 / Math.SQRT2);
 const FOV_HOME = 12, FOV_NEAR = 36;
 const AIM0 = new THREE.Vector3(22, 12, 22);
 // where things sit in the window, as fractions of its width and height (x0, x1, y0, y1 from the top left)
-const HOME = [0.05, 0.95, 0.09, 0.93], HOME_COMPACT = [0.04, 0.96, 0.08, 0.62];
+const HOME = [0.05, 0.95, 0.09, 0.93];
+/** The home frame for a screen of width/height `aspect`: on tall screens the room is centred between the
+ *  top corners and the nav, and allowed past the sides (more the taller the screen, up to 13% a side), so
+ *  it fills the height instead of leaving an empty band under it. Wide screens keep the full room. */
+function homeFrame(aspect) {
+  if (aspect >= 1) return HOME;
+  const over = clamp((0.95 - aspect) * 0.4, 0, 0.17);           // phones: up to 17% of the room past each side
+  return [0.02 - over, 0.98 + over, 0.1, 0.86];
+}
+/** The home elevation for a screen: tall screens look down more steeply (up to 14 degrees more), which makes
+ *  the room taller on screen, so it fills the height without cropping its sides. */
+let elHome = EL;
+function homeElevation(aspect) {
+  return EL + THREE.MathUtils.degToRad(clamp((1 - aspect) * 26, 0, 14));
+}
 // a surface at a visit: the largest it can be inside this share of the window, centred at this height
 const AT = { w: 0.8, h: 0.74, y: 0.47 }, AT_COMPACT = { w: 0.94, h: 0.7, y: 0.45 };
 const FLY_IN = 2.1, FLY_OUT = 1.6, FLY_ACROSS = 1.7;       // seconds
@@ -102,7 +116,6 @@ if (GL) {
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV_HOME, 1, 1, 2000);
-const dirHome = new THREE.Vector3(Math.sin(AZ) * Math.cos(EL), Math.sin(EL), Math.cos(AZ) * Math.cos(EL));
 
 // ------------------------------------------------------------------ lights ----
 // Two states of one room, in physical units. DAY: sky light and its bounce, an environment for reflections,
@@ -541,7 +554,11 @@ function measure() {
   renderer.setSize(W, H, false);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(W, H);
-  homeBase = fitPose(OUTLINE, compact ? HOME_COMPACT : HOME, dirHome, FOV_HOME);
+  const elWas = elHome;
+  elHome = homeElevation(W / H);
+  if (!orbit.used || Math.abs(orbit.gel - elWas) < 1e-6) { orbit.el = orbit.gel = elHome; }
+  const dirFit = new THREE.Vector3(Math.sin(AZ) * Math.cos(elHome), Math.sin(elHome), Math.cos(AZ) * Math.cos(elHome));
+  homeBase = fitPose(OUTLINE, homeFrame(W / H), dirFit, FOV_HOME);
   // a resize lands the camera again wherever it is meant to be
   fly = null;
   if (at) {
@@ -636,7 +653,7 @@ stage.addEventListener('wheel', (e) => {
   setOrbit({ zoom: orbit.gzoom * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)) });
   noteOrbit();
 }, { passive: false });
-stage.addEventListener('dblclick', (e) => { if (at || fly || ownTarget(e)) return; setOrbit({ az: AZ, el: EL, zoom: 1 }); });
+stage.addEventListener('dblclick', (e) => { if (at || fly || ownTarget(e)) return; setOrbit({ az: AZ, el: elHome, zoom: 1 }); });
 /** The hint goes once the visitor has turned or zoomed the room. */
 function noteOrbit() { if (!orbit.used) { orbit.used = true; document.body.classList.add('turned'); } }
 stage.addEventListener('pointermove', (e) => {
