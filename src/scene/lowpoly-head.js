@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
+import { setLopsided } from './head.js';
 import { GLASSES, rng, noise3, smooth, clamp, eyes, O, skullField, hairline, surfaceProbe, glasses, loadAssets, beardAt, reshape, EYE, S, CHIN, CUT } from './head.js';
 
 const DEV_Q = import.meta.env.DEV ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -49,53 +50,116 @@ function zone(o) {
 
 // ------------------------------------------------------------------ the face ----
 /** The scan cropped at the neck, welded, simplified, reshaped; the beard raised; one colour per facet. */
-function lowPolyFace(src) {
+/** One half of the scan (x >= 0) cropped at the neck, welded and simplified, then mirrored, so the two sides
+ *  of the face are exact reflections. Vertices on the centre line are pinned to x = 0 so the halves meet. */
+function symmetricHalf(src, keepVerts) {
   const pos = src.attributes.position, idx = src.index.array;
   const cutAt = (z) => CUT + 0.15 + 0.45 * smooth(0.2, -0.6, z);
-  const keep = [];
+  const P = [];
   for (let t = 0; t < idx.length; t += 3) {
-    const ok = (v) => pos.getY(v) > cutAt(pos.getZ(v));
-    if (ok(idx[t]) || ok(idx[t + 1]) || ok(idx[t + 2])) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    const vs = [idx[t], idx[t + 1], idx[t + 2]];
+    if (Math.max(pos.getX(vs[0]), pos.getX(vs[1]), pos.getX(vs[2])) <= 0) continue;   // the subject's left half only
+    if (!vs.some((v) => pos.getY(v) > cutAt(pos.getZ(v)))) continue;
+    for (const v of vs) P.push(Math.max(0, pos.getX(v)), Math.max(pos.getY(v), cutAt(pos.getZ(v))), pos.getZ(v));
   }
-  const P = new Float32Array(keep.length * 3);
-  keep.forEach((v, i) => { P[i * 3] = pos.getX(v); P[i * 3 + 1] = Math.max(pos.getY(v), cutAt(pos.getZ(v))); P[i * 3 + 2] = pos.getZ(v); });
-  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g = mergeVertices(g, 1e-4);
-  g = new SimplifyModifier().modify(g, Math.max(0, g.attributes.position.count - KEEP_VERTS));
+  // pin the seam: SimplifyModifier must not move centre-line vertices off x = 0, so collapse only others
+  g = new SimplifyModifier().modify(g, Math.max(0, g.attributes.position.count - keepVerts));
   if (!g.index) g = mergeVertices(g, 1e-4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getX(i) < 0.012) p.setX(i, 0);   // snap the seam
+  // mirror: the right half is the left with x negated and the winding reversed
+  const n = p.count, I = g.index.array, M = new Float32Array(n * 6), J = [];
+  for (let i = 0; i < n; i++) { M.set([p.getX(i), p.getY(i), p.getZ(i)], i * 3); M.set([-p.getX(i), p.getY(i), p.getZ(i)], (n + i) * 3); }
+  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+  for (let t = 0; t < I.length; t += 3) {
+    va.fromBufferAttribute(p, I[t]); vb.fromBufferAttribute(p, I[t + 1]); vc.fromBufferAttribute(p, I[t + 2]);
+    if (vb.clone().sub(va).cross(vc.clone().sub(va)).lengthSq() < 1e-8) continue;
+    J.push(I[t], I[t + 1], I[t + 2]); J.push(n + I[t], n + I[t + 2], n + I[t + 1]);
+  }
+  let m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.BufferAttribute(M, 3)); m.setIndex(J);
+  m = mergeVertices(m, 1e-5);                                     // weld the seam
+  return m;
+}
+
+/** Reshape a point toward him, symmetrically: reshape() on the left side, mirrored for the right. */
+function symReshape(v, nv) {
+  const s = Math.sign(v.x) || 1;
+  v.x *= s; nv.x *= s;
+  reshape(v, nv);
+  v.x *= s; nv.x *= s;
+}
+
+/** The zones are colour regions; a facet crossing a boundary is split along it, so the beard's edge runs
+ *  straight through the facets instead of stepping from triangle to triangle. `zv(o)` is a signed value
+ *  per zone pair, here: beard-ness from the zone of the point. Splits each triangle at most once per edge. */
+function splitByZone(flat) {
+  const pa = flat.attributes.position, oa = flat.attributes.aOrig, outP = [], outO = [], outZ = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const push = (P3, O3, z) => { for (let k = 0; k < 3; k++) { outP.push(P3[k].x, P3[k].y, P3[k].z); outO.push(O3[k].x, O3[k].y, O3[k].z); } outZ.push(z); };
+  // find where the zone changes along an edge, by bisection on the original positions
+  const cross = (o1, o2, z1) => { let lo = 0, hi = 1; const q = new THREE.Vector3(); for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; q.lerpVectors(o1, o2, m); if (zone(q) === z1) lo = m; else hi = m; } return (lo + hi) / 2; };
+  for (let t = 0; t < pa.count; t += 3) {
+    A.fromBufferAttribute(pa, t); B.fromBufferAttribute(pa, t + 1); C.fromBufferAttribute(pa, t + 2);
+    a.fromBufferAttribute(oa, t); b.fromBufferAttribute(oa, t + 1); c.fromBufferAttribute(oa, t + 2);
+    const za = zone(a), zb = zone(b), zc = zone(c);
+    if (za === zb && zb === zc) { push([A, B, C], [a, b, c], za); continue; }
+    // rotate so the odd one out is first
+    let P3 = [A, B, C], O3 = [a, b, c], Z = [za, zb, zc];
+    const odd = Z[0] !== Z[1] && Z[0] !== Z[2] ? 0 : Z[1] !== Z[0] && Z[1] !== Z[2] ? 1 : 2;
+    P3 = [P3[odd], P3[(odd + 1) % 3], P3[(odd + 2) % 3]]; O3 = [O3[odd], O3[(odd + 1) % 3], O3[(odd + 2) % 3]]; Z = [Z[odd], Z[(odd + 1) % 3], Z[(odd + 2) % 3]];
+    const t1 = cross(O3[0], O3[1], Z[0]), t2 = cross(O3[0], O3[2], Z[0]);
+    const P1 = P3[0].clone().lerp(P3[1], t1), P2 = P3[0].clone().lerp(P3[2], t2), O1 = O3[0].clone().lerp(O3[1], t1), O2 = O3[0].clone().lerp(O3[2], t2);
+    push([P3[0], P1, P2], [O3[0], O1, O2], Z[0]);
+    push([P1, P3[1], P3[2]], [O1, O3[1], O3[2]], Z[1]);
+    push([P1, P3[2], P2], [O1, O3[2], O2], Z[2] === Z[1] ? Z[1] : Z[2]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(outP, 3));
+  g.setAttribute('aOrig', new THREE.Float32BufferAttribute(outO, 3));
+  return { geo: g, zones: outZ };
+}
+
+/** The face: symmetric, reshaped, the beard raised, the zones split cleanly, one colour per facet. */
+function lowPolyFace(src) {
+  const g = symmetricHalf(src, Math.round(KEEP_VERTS / 2));
   g.computeVertexNormals();
-  // reshape toward him, keeping the original position for the zones; raise the beard off the skin
   const p = g.attributes.position, nrm = g.attributes.normal, n = p.count;
   const orig = new Float32Array(n * 3), v = new THREE.Vector3(), nv = new THREE.Vector3(), o = new THREE.Vector3();
+  // the beard's raise blends over the boundary, so the split edge is a gentle step, not a cliff
+  const raise = (q) => {
+    const zn = zone(q);
+    const nearMouth = smooth(0.75, 0.55, Math.abs(q.x)) * smooth(0.0, 0.15, q.y) * smooth(0.95, 0.7, q.y) * smooth(1.7, 1.9, q.z);
+    if (zn === 'beard') return (0.04 + 0.1 * smooth(0.2, -0.5, q.y) * smooth(0.9, 0.2, Math.abs(q.x))) * (1 - 0.7 * nearMouth);
+    return zn === 'brow' ? 0.03 : 0;
+  };
   for (let i = 0; i < n; i++) {
     v.fromBufferAttribute(p, i); nv.fromBufferAttribute(nrm, i); o.copy(v);
     orig.set([o.x, o.y, o.z], i * 3);
-    reshape(v, nv);
+    symReshape(v, nv);
     v.x *= 1 + 0.1 * smooth(0.35, -0.3, o.y) * smooth(1.2, 1.9, o.z);   // a broader, rounder chin
-    if (zone(o) === 'beard') {
-      const chin = smooth(0.2, -0.5, o.y) * smooth(0.9, 0.2, Math.abs(o.x));
-      v.addScaledVector(nv, 0.04 + 0.1 * chin);
-    } else if (zone(o) === 'brow') v.addScaledVector(nv, 0.03);
+    v.addScaledVector(nv, raise(o));
     p.setXYZ(i, v.x, v.y, v.z);
   }
   g.setAttribute('aOrig', new THREE.BufferAttribute(orig, 3));
   g.computeVertexNormals();
-  // the probes (glasses, eyes) want the indexed surface; the render wants flat facets
   const indexed = g;
-  const flat = g.toNonIndexed();
-  const fo = flat.attributes.aOrig, cols = new Float32Array(fo.count * 3), c = new THREE.Color(), rnd = rng(11);
-  for (let t = 0; t < fo.count; t += 3) {
+  const { geo: flat, zones } = splitByZone(g.toNonIndexed());
+  const fo = flat.attributes.aOrig, cols = new Float32Array(fo.count * 3), c = new THREE.Color();
+  for (let t = 0, f = 0; t < fo.count; t += 3, f++) {
     o.set(0, 0, 0);
     for (let k = 0; k < 3; k++) o.x += fo.getX(t + k) / 3, o.y += fo.getY(t + k) / 3, o.z += fo.getZ(t + k) / 3;
-    const zn = zone(o);
+    const zn = zones[f];
     c.copy(zn === 'beard' ? BEARD : zn === 'lip' ? LIP : zn === 'brow' ? BROW : SKIN);
     if (zn === 'skin') {
-      // peach on the planes that catch the light (forehead, cheeks, nose), muted brown in the eye sockets
       const ax = Math.abs(o.x), lit = Math.max(smooth(2.25, 2.6, o.y), smooth(0.45, 0.75, ax) * smooth(1.6, 1.2, ax) * smooth(0.7, 0.95, o.y) * smooth(1.5, 1.3, o.y), smooth(0.25, 0.1, ax) * smooth(0.85, 1.1, o.y) * smooth(1.7, 1.4, o.y));
       const socket = smooth(0.15, 0.3, ax) * smooth(0.95, 0.8, ax) * smooth(1.5, 1.6, o.y) * smooth(2.05, 1.92, o.y) * smooth(1.55, 1.7, o.z);
       c.lerp(PEACH, 0.6 * lit).lerp(SHADE, 0.15 * socket);
     }
-    c.multiplyScalar((zn === 'beard' ? 0.85 : 0.94) + (zn === 'beard' ? 0.35 : 0.12) * rnd());   // each facet a slightly different tone
+    // a facet's tone from a hash of its mirrored centre, so both sides match; the beard varies less now
+    const h = Math.abs(Math.sin(Math.abs(o.x) * 127.1 + o.y * 311.7 + o.z * 74.7) * 43758.5453) % 1;
+    c.multiplyScalar((zn === 'beard' ? 0.9 : 0.94) + (zn === 'beard' ? 0.16 : 0.12) * h);
     for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (t + k) * 3);
   }
   flat.setAttribute('color', new THREE.BufferAttribute(cols, 3));
@@ -165,7 +229,7 @@ function lockBlade(pts, outs, w, color, out) {
 function lowPolyHair(root, faceGeo) {
   const parent = new THREE.Group(); root.add(parent);
   const skull = skullField(faceGeo), rnd = rng(42), out = { list: [], rnd };
-  const crown = new THREE.Vector3(-0.55, 4.4, -0.3);
+  const crown = new THREE.Vector3(0, 4.4, -0.3);           // on the centre line: the sides flow alike
   const at = (d) => { const r = skull(d), y = O.y + d.y * r, a = Math.atan2(d.x, d.z); return { r, y, a }; };
   // 1. the volume under the locks: a coarse faceted cap, lumpy, dark
   const NA = 30, NE = 14, V = [], I = [], keepV = [], dir = new THREE.Vector3();
@@ -173,7 +237,7 @@ function lowPolyHair(root, faceGeo) {
     const e = -0.3 + (Math.PI / 2 + 0.3) * ie / NE, a = -Math.PI + 2 * Math.PI * ia / NA;
     dir.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
     const q = at(dir), top = smooth(0.1, 0.9, dir.y);
-    const r = q.r + 0.05 + 0.2 * top + 0.1 * (noise3(dir.x * 3, dir.y * 3, dir.z * 3) - 0.5);
+    const r = q.r + 0.05 + 0.2 * top + 0.1 * (noise3(Math.abs(dir.x) * 3, dir.y * 3, dir.z * 3) - 0.5);
     V.push(O.x + dir.x * r, O.y + dir.y * r, O.z + dir.z * r);
     keepV.push(q.y > hairline(a) + (Math.abs(a) < 0.9 ? 0.25 : Math.abs(a) < 2.2 ? 0.3 : 0));
   }
@@ -218,11 +282,19 @@ function lowPolyHair(root, faceGeo) {
     if (q.y < hairline(q.a) + (front ? 0.45 : 0.1)) continue;
     // a clump: two or three broad locks from neighbouring roots, sharing a flow, each its own length
     const k = rnd() * 30, n = 2 + Math.floor(rnd() * 2), arc = 0.1 + 0.14 * rnd(), flick = 0.15 + 0.25 * rnd();
+    if (d.x < 0) continue;                                       // roots on one side only; mirrored below
     for (let j = 0; j < n; j++) {
       const dj = d.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.12)).normalize();
       lock(dj, { flow: awayFromCrown(k), len: 0.6 + 0.6 * rnd(), w: 0.62 + 0.28 * rnd(), arc: arc * (0.8 + 0.4 * rnd()), flick,
         floor: front ? 2.45 : Math.abs(q.a) < 2.1 ? 2.15 : hairline(q.a) + 0.1, color: HAIR[Math.floor(rnd() * HAIR.length)] });
     }
+  }
+  // mirror the scalp locks (everything so far except the cap, which is symmetric already)
+  for (const g of out.list.slice(1)) {
+    const m = g.clone(); m.scale(-1, 1, 1);
+    const ps = m.attributes.position.array;                     // reverse the winding after the mirror
+    for (let i = 0; i < ps.length; i += 9) for (let k = 0; k < 3; k++) { const t = ps[i + 3 + k]; ps[i + 3 + k] = ps[i + 6 + k]; ps[i + 6 + k] = t; }
+    out.list.push(m);
   }
   // the fringe: heavy locks from the front of the top, falling forward over the forehead to just above the
   // glasses, sweeping across; one long lock curling down over the middle
@@ -260,6 +332,7 @@ function flatEyeTexture() {
 // ------------------------------------------------------------------ assembly ----
 /** Build the low-poly head into `group` (the head group's frame). Resolves once the scan has loaded. */
 export async function buildHead(group, M) {
+  setLopsided(false);
   const { geo } = await loadAssets();
   const scan = new THREE.Group();
   scan.rotation.y = Math.PI;

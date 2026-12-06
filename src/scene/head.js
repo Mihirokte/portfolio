@@ -22,6 +22,8 @@ const S = 0.5;                       // scan units to head units: 4.7 scan units
 const CHIN = -0.7;                   // the scan's chin (y), placed just under the head group's origin
 const CUT = -1.25;                   // the scan is a bust; keep the neck down to here and drop the shoulders
 
+let LOPSIDED = true;                 // the scan head's one-sided smile; the low-poly head turns it off
+export const setLopsided = (v) => { LOPSIDED = v; };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const g2 = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2) - (((y - cy) / sy) ** 2));
@@ -43,7 +45,7 @@ function noise3(x, y, z) {
 // (the scan is a real, slightly asymmetric face; his eyes are set level, on the left one, +x)
 // The eye's centre is the middle of the closed lid, from corner to corner (the lid's highest point is nearer the nose).
 const EYE = { r: 0.225, half: 0.265, up: 0.05, lo: 0.066, tilt: 0.012,
-  side: { 1: { x: 0.56, y: 1.765 }, [-1]: { x: 0.56, y: 1.76 } } };
+  side: { 1: { x: 0.56, y: 1.765 }, [-1]: { x: 0.56, y: 1.765 } } };
 
 /** Reshape the scan toward Mihir: broader, rounder lower face; full cheeks; a wider nose with a rounder tip; a thick neck. */
 function reshape(p, n) {
@@ -70,7 +72,7 @@ function reshape(p, n) {
   // a fuller lower lip; the left corner of the mouth (+x) a touch higher, the closed one-sided smile
   p.addScaledVector(n, 0.03 * g2(p.x, p.y, 0, 0.34, 0.3, 0.07) * front);
   p.x *= 1 + 0.16 * g2(p.x, p.y, 0, 0.45, 0.55, 0.2) * front;    // a wide mouth: 5.2 cm, about 1.45 x the nose
-  p.y += 0.065 * g2(p.x, p.y, 0.45, 0.46, 0.13, 0.1) * front;
+  p.y += 0.065 * g2(p.x, p.y, 0.45, 0.46, 0.13, 0.1) * front * (LOPSIDED ? 1 : 0);
   // a shorter chin
   if (p.y < 0.1) p.y = 0.1 + (p.y - 0.1) * (1 - 0.1 * smooth(0.8, 1.8, p.z));
   // a short, thick neck that blends into the jaw
