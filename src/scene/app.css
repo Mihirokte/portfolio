@@ -114,16 +114,25 @@ html, body { height: 100%; overflow: hidden; }
 .ready .pins { opacity: 1; }
 .visiting .pins { opacity: 0; pointer-events: none; transition: opacity .2s ease; }
 .pin { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; will-change: transform; }
+.pin { --mk: clamp(9px, 2.4vw, 13px); }                  /* the marker's width: small on phones, never large */
+/* a GTA-style objective marker: a small arrowhead pointing down at the thing, bobbing above it, with a soft
+   shadow on the spot that shrinks as the arrow rises */
 .pin i {
-  position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--ink); box-shadow: 0 0 0 3px var(--paper), 0 2px 8px rgba(0, 0, 0, .25);
-  transition: transform .26s var(--ease), background-color .2s ease;
+  position: absolute; left: calc(var(--mk) * -.5); top: calc(var(--mk) * -1.9); width: var(--mk); height: calc(var(--mk) * 1.05);
+  background: var(--ink); clip-path: polygon(0 0, 50% 24%, 100% 0, 50% 100%);
+  filter: drop-shadow(0 0 1.5px var(--paper)) drop-shadow(0 1px 2px rgba(0, 0, 0, .35));
+  animation: bob 1.3s ease-in-out infinite; transition: background-color .2s ease;
 }
 .pin i::before {
-  content: ''; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid var(--ink); opacity: 0;
-  animation: pulse 2.4s ease-out infinite;
+  content: ''; position: absolute; left: 50%; top: calc(100% + var(--mk) * .75); width: calc(var(--mk) * .9); height: calc(var(--mk) * .32);
+  border-radius: 50%; background: rgba(0, 0, 0, .28); transform: translate(-50%, 0); animation: shade 1.3s ease-in-out infinite;
 }
-@keyframes pulse { 0% { transform: scale(.5); opacity: .5; } 70%, 100% { transform: scale(1.2); opacity: 0; } }
+/* the tap target stays finger-sized while the marker stays small */
+.pin::after { content: ''; position: absolute; left: -18px; top: -30px; width: 36px; height: 40px; }
+.pin:nth-child(2n) i, .pin:nth-child(2n) i::before { animation-delay: -.45s; }
+.pin:nth-child(3n) i, .pin:nth-child(3n) i::before { animation-delay: -.85s; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--mk) * -.45)); } }
+@keyframes shade { 0%, 100% { transform: translate(-50%, calc(var(--mk) * .45)) scale(1); opacity: .9; } 50% { transform: translate(-50%, calc(var(--mk) * .9)) scale(.6); opacity: .45; } }
 .pin span {
   position: absolute; white-space: nowrap; font-size: 13px; font-weight: 500; line-height: 1; padding: 7px 11px; border-radius: 999px; color: var(--ink);
   background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
@@ -133,9 +142,8 @@ html, body { height: 100%; overflow: hidden; }
 .pin[data-side="right"]  span { left: 16px; top: -14px; }
 .pin[data-side="left"]   span { right: 16px; top: -14px; }
 .pin[data-side="bottom"] span { left: 50%; top: 16px; transform: translateX(-50%); }
-.pin[data-side="top"]    span { left: 50%; bottom: 16px; transform: translateX(-50%); }
-.pin:hover i, .pin.hot i { background: var(--accent); transform: scale(1.2); }
-.pin:hover i::before, .pin.hot i::before { border-color: var(--accent); }
+.pin[data-side="top"]    span { left: 50%; bottom: calc(var(--mk) * 2.4 + 6px); transform: translateX(-50%); }
+.pin:hover i, .pin.hot i { background: var(--accent); }
 .pin:hover span, .pin.hot span { color: var(--accent); }
 .pin:focus-visible { outline: none; }
 .pin:focus-visible span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -437,7 +445,6 @@ html[data-theme="night"] .scr-journal { --s-bg: #F1EBDF; }
 .compact .clock { display: none; }
 .compact .topright { padding: 2px; }
 .compact .pin span { display: none; }
-.compact .pin i { transform: scale(1.25); }
 .compact .mark { padding: 8px 14px; font-size: 14px; }
 .compact.visiting .mark { opacity: 0; pointer-events: none; }
 .compact .back { left: var(--gutter); transform: none; }
